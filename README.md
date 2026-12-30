@@ -4,6 +4,342 @@
 
 > **The answer:** ships keep sailing to a queue that is already long. The first fix to pay for is better arrival planning at one port, Ponta da Madeira, worth an estimated **$19m to $33m a year**.
 
+## 🎯 Business Questions
+
+### The central business question
+
+> Why do iron ore export ships experience prolonged waiting times at Brazilian ports, how much could these delays cost, and which operational improvement should management prioritise?
+
+This project investigates five years of maritime operations data (2021–2025) across 18 Brazilian ports, examining operational efficiency, vessel congestion, loading performance, seasonal disruptions and potential financial exposure.
+
+The analysis is structured around **30 business questions, four analytical areas and four proposed operational improvements.**
+
+---
+
+## 🧭 Analytical Framework
+
+```mermaid
+flowchart TD
+    A["Why Do Iron Ore Ships Wait?"]
+
+    A --> B["01 · Executive Overview"]
+    A --> C["02 · Operational Drivers"]
+    A --> D["03 · Port Performance"]
+
+    B --> E["Waiting Times and Cargo Volumes"]
+    C --> F["Weather, Loading and Congestion"]
+    D --> G["Berth Availability and Efficiency"]
+
+    E --> H["04 · Financial Impact"]
+    F --> H
+    G --> H
+
+    H --> I["Operational Scenario Analysis"]
+
+    I --> J["A · Additional Berth"]
+    I --> K["B · Faster Loading"]
+    I --> L["C · Arrival Planning"]
+    I --> M["D · Early Stockpiling"]
+
+    J --> N["Investment Recommendation"]
+    K --> N
+    L --> N
+    M --> N
+
+    classDef primary fill:#0f172a,stroke:#38bdf8,color:#ffffff,stroke-width:2px
+    classDef analytical fill:#164e63,stroke:#22d3ee,color:#ffffff
+    classDef evidence fill:#1e3a5f,stroke:#60a5fa,color:#ffffff
+    classDef financial fill:#78350f,stroke:#fbbf24,color:#ffffff,stroke-width:2px
+    classDef solution fill:#312e81,stroke:#a5b4fc,color:#ffffff
+    classDef recommendation fill:#065f46,stroke:#34d399,color:#ffffff,stroke-width:3px
+
+    class A primary
+    class B,C,D analytical
+    class E,F,G evidence
+    class H,I financial
+    class J,K,L,M solution
+    class N recommendation
+```
+
+---
+
+## 01 · Executive Overview
+
+**Business objective:** Establish the scale of maritime congestion and assess how operational performance has changed over time.
+
+| ID | Business Question |
+|:---:|---|
+| Q01 | How many vessel arrivals were recorded between 2021 and 2025? |
+| Q02 | How many berthing events occurred during the reporting period? |
+| Q03 | How many tonnes of iron ore were exported? |
+| Q04 | What is the average vessel waiting time? |
+| Q05 | What is the median vessel waiting time? |
+| Q06 | How many cumulative vessel-days were spent waiting? |
+| Q07 | What percentage of berthing events involved waiting times of 14 days or more? |
+| Q08 | What proportion of total port time was spent waiting? |
+| Q09 | Have vessel waiting times improved or deteriorated over the five-year period? |
+
+**Key performance indicators**
+
+- Vessel arrivals
+- Berthing events
+- Total cargo tonnage
+- Average waiting days
+- Median waiting days
+- Cumulative waiting days
+- Severe delay percentage
+- Waiting time as a percentage of total port time
+
+---
+
+## 02 · Operational Drivers
+
+**Business objective:** Investigate the operational, environmental and seasonal factors associated with prolonged waiting times.
+
+| ID | Business Question |
+|:---:|---|
+| Q10 | Do vessels carrying larger cargo loads experience longer waiting times? |
+| Q11 | Is slower loading performance associated with longer vessel queues? |
+| Q12 | What are the primary recorded causes of loading interruptions? |
+| Q13 | How many operational hours are lost to recorded stoppages? |
+| Q14 | How is rainfall associated with loading interruptions and operational performance? |
+| Q15 | Are vessel waiting times longer during the wet season? |
+| Q16 | Which months experience the longest waiting times? |
+| Q17 | Do periods of higher vessel traffic experience longer delays? |
+| Q18 | How many vessels are already waiting when another vessel arrives? |
+
+### Vessel turnaround analysis
+
+The operational lifecycle is separated into individual stages to identify where vessels spend their time.
+
+```mermaid
+flowchart LR
+    A["Vessel Arrival"] --> B["Waiting for Berth"]
+    B --> C["Pre-loading"]
+    C --> D["Cargo Loading"]
+    D --> E["Post-loading"]
+    E --> F["Departure"]
+
+    classDef event fill:#0f172a,stroke:#94a3b8,color:#ffffff
+    classDef waiting fill:#991b1b,stroke:#f87171,color:#ffffff,stroke-width:3px
+    classDef preparation fill:#92400e,stroke:#fbbf24,color:#ffffff
+    classDef loading fill:#065f46,stroke:#34d399,color:#ffffff
+
+    class A,F event
+    class B waiting
+    class C,E preparation
+    class D loading
+```
+
+**Key performance indicators**
+
+- Average waiting hours
+- Average pre-loading hours
+- Average loading hours
+- Average post-loading hours
+- Tonnes loaded per hour
+- Recorded stoppage hours
+- Rain-related interruption hours
+- Average vessels ahead on arrival
+
+---
+
+## 03 · Port and Berth Performance
+
+**Business objective:** Identify where delays are concentrated and assess whether existing loading infrastructure could be used more efficiently.
+
+| ID | Business Question |
+|:---:|---|
+| Q19 | Which ports experience the longest average vessel waiting times? |
+| Q20 | Which ports contribute most to cumulative waiting time? |
+| Q21 | Which ports achieve the highest loading productivity? |
+| Q22 | How heavily utilised are individual berths? |
+| Q23 | How long do berths remain unoccupied between consecutive vessels? |
+| Q24 | How frequently are berths unoccupied while the next vessel is already waiting? |
+| Q25 | Which ports experience the greatest concentration of extreme delays? |
+
+### Berth availability investigation
+
+```mermaid
+flowchart TD
+    A["Vessel Waiting"] --> B{"Is the berth occupied?"}
+
+    B -->|Yes| C["Investigate Capacity"]
+    B -->|No| D["Investigate Availability"]
+
+    C --> E["Loading Productivity"]
+    C --> F["Vessel Congestion"]
+
+    D --> G["Scheduling Constraints"]
+    D --> H["Operational Restrictions"]
+
+    E --> I["Assess Improvement Opportunities"]
+    F --> I
+    G --> I
+    H --> I
+
+    classDef primary fill:#0f172a,stroke:#38bdf8,color:#ffffff,stroke-width:2px
+    classDef decision fill:#78350f,stroke:#fbbf24,color:#ffffff
+    classDef capacity fill:#1e3a8a,stroke:#60a5fa,color:#ffffff
+    classDef availability fill:#581c87,stroke:#c084fc,color:#ffffff
+    classDef result fill:#065f46,stroke:#34d399,color:#ffffff,stroke-width:2px
+
+    class A primary
+    class B decision
+    class C,E,F capacity
+    class D,G,H availability
+    class I result
+```
+
+An unoccupied berth does not automatically indicate avoidable inefficiency. Tidal restrictions, maintenance requirements, cargo availability and vessel compatibility may influence berth accessibility.
+
+**Key performance indicators**
+
+- Average waiting time by port
+- Percentage contribution to total waiting time
+- Loading productivity by port
+- Berth utilisation
+- Average empty berth hours
+- Percentage of berth gaps where the next vessel was already waiting
+- Severe delays by port and reporting period
+
+---
+
+## 04 · Financial Impact and Operational Solutions
+
+**Business objective:** Estimate the financial exposure associated with vessel delays and evaluate alternative operational improvements.
+
+| ID | Business Question |
+|:---:|---|
+| Q26 | What is the estimated annual financial exposure associated with vessel waiting times? |
+| Q27 | How does estimated financial exposure change under different daily fee assumptions? |
+| Q28 | Which operational improvement could deliver the greatest reduction in waiting days? |
+| Q29 | What potential financial savings could each improvement generate? |
+| Q30 | Which operational improvement should management prioritise and why? |
+
+### Financial calculation methodology
+
+Estimated waiting cost is calculated using cumulative vessel waiting days and an assumed daily fee.
+
+$$
+\text{Estimated Waiting Cost}
+=
+\text{Total Waiting Days}
+\times
+\text{Daily Fee}
+$$
+
+Potential financial savings are calculated using estimated reductions in waiting days.
+
+$$
+\text{Estimated Savings}
+=
+\text{Waiting Days Saved}
+\times
+\text{Daily Fee}
+$$
+
+### Financial sensitivity analysis
+
+| Scenario | Assumed Daily Fee |
+|---|---:|
+| Conservative | US$15,000 |
+| Base case | US$20,000 |
+| High exposure | US$30,000 |
+
+An interactive Power BI what-if parameter allows users to explore alternative daily fee assumptions.
+
+> [!IMPORTANT]
+> Actual contractual demurrage rates are unavailable. Financial calculations represent illustrative exposure under stated assumptions. Contractual allowances, implementation costs and other commercial conditions may materially affect realised financial outcomes.
+
+---
+
+## 💡 Operational Improvement Scenarios
+
+Four alternative interventions are evaluated to support management decision-making.
+
+| Option | Proposed Intervention | Strategic Question |
+|:---:|---|---|
+| **A** | Additional berth capacity | Could additional infrastructure reduce vessel congestion? |
+| **B** | Faster cargo loading | Could improved loading productivity reduce queue lengths? |
+| **C** | Improved vessel arrival planning | Could coordinated arrival schedules reduce unnecessary waiting? |
+| **D** | Early iron ore stockpiling | Could advance preparation reduce seasonal operational disruptions? |
+
+### Decision framework
+
+```mermaid
+flowchart TD
+    A["Reduce Vessel Waiting Time"]
+
+    A --> B["Infrastructure"]
+    A --> C["Productivity"]
+    A --> D["Scheduling"]
+    A --> E["Supply Preparation"]
+
+    B --> F["Additional Berth"]
+    C --> G["Faster Loading"]
+    D --> H["Planned Arrivals"]
+    E --> I["Early Stockpiling"]
+
+    F --> J["Estimated Waiting Days Saved"]
+    G --> J
+    H --> J
+    I --> J
+
+    J --> K["Potential Financial Savings"]
+    K --> L["Feasibility and Implementation Risk"]
+    L --> M["Management Recommendation"]
+
+    classDef primary fill:#0f172a,stroke:#38bdf8,color:#ffffff,stroke-width:2px
+    classDef strategy fill:#164e63,stroke:#22d3ee,color:#ffffff
+    classDef option fill:#312e81,stroke:#a5b4fc,color:#ffffff
+    classDef impact fill:#78350f,stroke:#fbbf24,color:#ffffff
+    classDef final fill:#065f46,stroke:#34d399,color:#ffffff,stroke-width:3px
+
+    class A primary
+    class B,C,D,E strategy
+    class F,G,H,I option
+    class J,K,L impact
+    class M final
+```
+
+The four scenarios are assessed individually using a common operational baseline at Ponta da Madeira in 2025. Their estimated benefits may overlap and should not be added together.
+
+---
+
+## 🔍 Analytical Methodology
+
+| Analytical Approach | Business Question | Application |
+|---|---|---|
+| **Descriptive Analytics** | What happened? | Historical vessel movements, cargo volumes and waiting times |
+| **Diagnostic Analytics** | What factors may explain the delays? | Congestion, weather, loading productivity and berth availability |
+| **Scenario Analysis** | What could happen under alternative assumptions? | Estimated reductions in waiting days and financial exposure |
+| **Prescriptive Analytics** | What should management prioritise? | Evaluation and recommendation of operational improvements |
+
+---
+
+## ⚠️ Analytical Limitations
+
+- Recorded stoppage coverage varies across ports and reporting periods.
+- Missing interruption records cannot automatically be interpreted as zero interruptions.
+- Berth gap analysis is restricted to four selected ports.
+- Unoccupied berth time may reflect legitimate operational constraints.
+- Actual contractual demurrage rates are unavailable.
+- Operational improvement scenarios rely on stated assumptions.
+- Estimated savings exclude implementation and capital expenditure.
+- Historical associations do not independently establish causation.
+
+---
+
+## 🏁 Final Management Decision
+
+The analysis ultimately supports one strategic investment decision:
+
+> **Should management invest in additional port infrastructure, or can existing infrastructure deliver better operational outcomes through improved scheduling, loading productivity and supply coordination?**
+
+The objective is to provide an evidence-based foundation for reducing vessel waiting times, improving operational efficiency and prioritising future investment.
+
+
 ## Live dashboard
 
 [![Dashboard preview: five pages showing where, when and why iron ore ships wait, and what each fix could save](images/dashboard.gif)](https://shababtahsin.github.io/pit-to-port-iron-ore-queue/)
