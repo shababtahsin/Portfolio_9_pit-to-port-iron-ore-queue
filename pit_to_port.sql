@@ -1,4 +1,4 @@
-﻿-- ============================================================
+-- ============================================================
 -- PIT TO PORT: WHY DO IRON ORE SHIPS WAIT?
 -- Author: Shabab Tahsin
 -- Tools:  SQL Server 2019, Power BI
@@ -16,24 +16,17 @@
 -- C. Ships keep sailing to a queue that's already long, so plan their arrivals first, starting at Ponta da Madeira.
 
 -- CONTENTS
--- Phase 1. Load the data and understand it
+-- Phase 1. Load the data, translate it from Portuguese and understand it
 -- Phase 2. Clean the data
 -- Phase 3. Shape the data into one ship table
 -- Phase 4. Explore the data
 -- Phase 5. Answer the question
--- Phase 6. Final tables for Power BI
+-- Phase 6. Final tables, views and a stored procedure for Power BI
 -- Phase 7. Findings and recommendation
 
 -- HOW TO RUN IT
 -- 1. Download the data and change the folder path in Phase 1 (D:\PitToPort\raw)
--- 2. Highlight one step at a time and press Execute
-
--- SAFETY LOCK
--- Some steps delete and rebuild tables. If the whole file is run by accident, this line stops anything from happening.
--- It doesn't affect steps that are highlighted and run on their own.
-SET NOEXEC ON;
-GO
-
+-- 2. Run the whole file, or highlight one step at a time and press Execute
 
 -- ============================================================
 -- PHASE 1: LOAD THE DATA AND UNDERSTAND IT
@@ -49,211 +42,333 @@ GO
 
 
 -- 1.2 Load the raw files
--- WHAT: loads all 20 files into 4 raw tables. These tables are never changed after this.
+-- WHAT: loads all 20 files into 4 raw tables. The data in these tables is never changed after this.
 -- WHY TEXT: every column is loaded as text, so one messy value can't stop the load. Types are fixed in Phase 2.
+-- NOTE: a table that's already loaded is skipped, so the script is safe to run again.
 
--- 1.2.1 Make the visit times table (how long each part of a ship's visit took)
-DROP TABLE IF EXISTS Raw_TemposAtracacao;  -- remove the old copy, so it's safe to run again
-
+-- 1.2.1 Visit times: load the original data, still in Portuguese
+-- WHAT: how many hours each ship spent waiting, loading and parked.
+IF OBJECT_ID('Raw_VisitTimes') IS NULL AND OBJECT_ID('Raw_TemposAtracacao') IS NULL
 CREATE TABLE Raw_TemposAtracacao (
-    IDAtracacao          VARCHAR(50),  -- ship visit ID
-    TEsperaAtracacao     VARCHAR(50),  -- hours waiting for a loading spot
-    TEsperaInicioOp      VARCHAR(50),  -- hours parked before loading starts
-    TOperacao            VARCHAR(50),  -- hours loading
-    TEsperaDesatracacao  VARCHAR(50),  -- hours parked after loading ends
-    TAtracado            VARCHAR(50),  -- total hours in the loading spot
-    TEstadia             VARCHAR(50)   -- total hours at the port
+    IDAtracacao          VARCHAR(50),
+    TEsperaAtracacao     VARCHAR(50),
+    TEsperaInicioOp      VARCHAR(50),
+    TOperacao            VARCHAR(50),
+    TEsperaDesatracacao  VARCHAR(50),
+    TAtracado            VARCHAR(50),
+    TEstadia             VARCHAR(50)
 );
+GO
+
+IF OBJECT_ID('Raw_VisitTimes') IS NULL
+BEGIN
+    TRUNCATE TABLE Raw_TemposAtracacao;
+
+    BULK INSERT Raw_TemposAtracacao
+    FROM 'D:\PitToPort\raw\2021\2021TemposAtracacao.csv'
+    WITH (FORMAT = 'CSV', FIRSTROW = 2, FIELDTERMINATOR = ';', ROWTERMINATOR = '0x0d0a', CODEPAGE = '65001');
+
+    BULK INSERT Raw_TemposAtracacao
+    FROM 'D:\PitToPort\raw\2022\2022TemposAtracacao.csv'
+    WITH (FORMAT = 'CSV', FIRSTROW = 2, FIELDTERMINATOR = ';', ROWTERMINATOR = '0x0d0a', CODEPAGE = '65001');
+
+    BULK INSERT Raw_TemposAtracacao
+    FROM 'D:\PitToPort\raw\2023\2023TemposAtracacao.csv'
+    WITH (FORMAT = 'CSV', FIRSTROW = 2, FIELDTERMINATOR = ';', ROWTERMINATOR = '0x0d0a', CODEPAGE = '65001');
+
+    BULK INSERT Raw_TemposAtracacao
+    FROM 'D:\PitToPort\raw\2024\2024TemposAtracacao.csv'
+    WITH (FORMAT = 'CSV', FIRSTROW = 2, FIELDTERMINATOR = ';', ROWTERMINATOR = '0x0d0a', CODEPAGE = '65001');
+
+    BULK INSERT Raw_TemposAtracacao
+    FROM 'D:\PitToPort\raw\2025\2025TemposAtracacao.csv'
+    WITH (FORMAT = 'CSV', FIRSTROW = 2, FIELDTERMINATOR = ';', ROWTERMINATOR = '0x0d0a', CODEPAGE = '65001');
+END;
+GO
 
 
--- 1.2.2 Fill it with all five years
-
-TRUNCATE TABLE Raw_TemposAtracacao;  -- empty it first, so running this twice doesn't double the data
-
-BULK INSERT Raw_TemposAtracacao
-FROM 'D:\PitToPort\raw\2021\2021TemposAtracacao.csv'
-WITH (FORMAT = 'CSV', FIRSTROW = 2, FIELDTERMINATOR = ';', ROWTERMINATOR = '0x0d0a', CODEPAGE = '65001');
-
-BULK INSERT Raw_TemposAtracacao
-FROM 'D:\PitToPort\raw\2022\2022TemposAtracacao.csv'
-WITH (FORMAT = 'CSV', FIRSTROW = 2, FIELDTERMINATOR = ';', ROWTERMINATOR = '0x0d0a', CODEPAGE = '65001');
-
-BULK INSERT Raw_TemposAtracacao
-FROM 'D:\PitToPort\raw\2023\2023TemposAtracacao.csv'
-WITH (FORMAT = 'CSV', FIRSTROW = 2, FIELDTERMINATOR = ';', ROWTERMINATOR = '0x0d0a', CODEPAGE = '65001');
-
-BULK INSERT Raw_TemposAtracacao
-FROM 'D:\PitToPort\raw\2024\2024TemposAtracacao.csv'
-WITH (FORMAT = 'CSV', FIRSTROW = 2, FIELDTERMINATOR = ';', ROWTERMINATOR = '0x0d0a', CODEPAGE = '65001');
-
-BULK INSERT Raw_TemposAtracacao
-FROM 'D:\PitToPort\raw\2025\2025TemposAtracacao.csv'
-WITH (FORMAT = 'CSV', FIRSTROW = 2, FIELDTERMINATOR = ';', ROWTERMINATOR = '0x0d0a', CODEPAGE = '65001');
-
--- Check every row arrived (should be 481304)
-SELECT COUNT(*) AS total_rows
-FROM Raw_TemposAtracacao;
-
-
--- 1.2.3 Make and fill the stoppages table (each time loading stopped, and why)
-DROP TABLE IF EXISTS Raw_Paralisacao;  -- remove the old copy, so it's safe to run again
-
+-- 1.2.2 Stoppages: load the original data, still in Portuguese
+-- WHAT: every time loading stopped, and why.
+IF OBJECT_ID('Raw_Stoppages') IS NULL AND OBJECT_ID('Raw_Paralisacao') IS NULL
 CREATE TABLE Raw_Paralisacao (
-    IDTemposDescontos       VARCHAR(50),    -- stoppage ID
-    IDAtracacao             VARCHAR(50),    -- ship visit ID
-    DescricaoTempoDesconto  NVARCHAR(255),  -- why it stopped
-    DTInicio                VARCHAR(50),    -- when it stopped
-    DTTermino               VARCHAR(50)     -- when it started again
+    IDTemposDescontos       VARCHAR(50),
+    IDAtracacao             VARCHAR(50),
+    DescricaoTempoDesconto  NVARCHAR(255),
+    DTInicio                VARCHAR(50),
+    DTTermino               VARCHAR(50)
 );
+GO
 
-BULK INSERT Raw_Paralisacao
-FROM 'D:\PitToPort\raw\2021\2021TemposAtracacaoParalisacao.csv'
-WITH (FORMAT = 'CSV', FIRSTROW = 2, FIELDTERMINATOR = ';', ROWTERMINATOR = '0x0d0a', CODEPAGE = '65001');
+IF OBJECT_ID('Raw_Stoppages') IS NULL
+BEGIN
+    TRUNCATE TABLE Raw_Paralisacao;
 
-BULK INSERT Raw_Paralisacao
-FROM 'D:\PitToPort\raw\2022\2022TemposAtracacaoParalisacao.csv'
-WITH (FORMAT = 'CSV', FIRSTROW = 2, FIELDTERMINATOR = ';', ROWTERMINATOR = '0x0d0a', CODEPAGE = '65001');
+    BULK INSERT Raw_Paralisacao
+    FROM 'D:\PitToPort\raw\2021\2021TemposAtracacaoParalisacao.csv'
+    WITH (FORMAT = 'CSV', FIRSTROW = 2, FIELDTERMINATOR = ';', ROWTERMINATOR = '0x0d0a', CODEPAGE = '65001');
 
-BULK INSERT Raw_Paralisacao
-FROM 'D:\PitToPort\raw\2023\2023TemposAtracacaoParalisacao.csv'
-WITH (FORMAT = 'CSV', FIRSTROW = 2, FIELDTERMINATOR = ';', ROWTERMINATOR = '0x0d0a', CODEPAGE = '65001');
+    BULK INSERT Raw_Paralisacao
+    FROM 'D:\PitToPort\raw\2022\2022TemposAtracacaoParalisacao.csv'
+    WITH (FORMAT = 'CSV', FIRSTROW = 2, FIELDTERMINATOR = ';', ROWTERMINATOR = '0x0d0a', CODEPAGE = '65001');
 
-BULK INSERT Raw_Paralisacao
-FROM 'D:\PitToPort\raw\2024\2024TemposAtracacaoParalisacao.csv'
-WITH (FORMAT = 'CSV', FIRSTROW = 2, FIELDTERMINATOR = ';', ROWTERMINATOR = '0x0d0a', CODEPAGE = '65001');
+    BULK INSERT Raw_Paralisacao
+    FROM 'D:\PitToPort\raw\2023\2023TemposAtracacaoParalisacao.csv'
+    WITH (FORMAT = 'CSV', FIRSTROW = 2, FIELDTERMINATOR = ';', ROWTERMINATOR = '0x0d0a', CODEPAGE = '65001');
 
-BULK INSERT Raw_Paralisacao
-FROM 'D:\PitToPort\raw\2025\2025TemposAtracacaoParalisacao.csv'
-WITH (FORMAT = 'CSV', FIRSTROW = 2, FIELDTERMINATOR = ';', ROWTERMINATOR = '0x0d0a', CODEPAGE = '65001');
+    BULK INSERT Raw_Paralisacao
+    FROM 'D:\PitToPort\raw\2024\2024TemposAtracacaoParalisacao.csv'
+    WITH (FORMAT = 'CSV', FIRSTROW = 2, FIELDTERMINATOR = ';', ROWTERMINATOR = '0x0d0a', CODEPAGE = '65001');
 
--- Check every row arrived (should be 787452)
-SELECT COUNT(*) AS total_rows
-FROM Raw_Paralisacao;
+    BULK INSERT Raw_Paralisacao
+    FROM 'D:\PitToPort\raw\2025\2025TemposAtracacaoParalisacao.csv'
+    WITH (FORMAT = 'CSV', FIRSTROW = 2, FIELDTERMINATOR = ';', ROWTERMINATOR = '0x0d0a', CODEPAGE = '65001');
+END;
+GO
 
 
--- 1.2.4 Make and fill the ship visits table
--- WHAT: this is the main table. One row = one ship visiting a port, with its dates and location.
-
-DROP TABLE IF EXISTS Raw_Atracacao;  -- remove the old copy, so it's safe to run again
-
+-- 1.2.3 Ship visits: load the original data, still in Portuguese
+-- WHAT: each ship visiting a port, with its dates and location.
+IF OBJECT_ID('Raw_ShipVisits') IS NULL AND OBJECT_ID('Raw_Atracacao') IS NULL
 CREATE TABLE Raw_Atracacao (
-    IDAtracacao             VARCHAR(50),    -- ship visit ID
-    CDTUP                   VARCHAR(50),    -- port code
-    IDBerco                 VARCHAR(50),    -- loading spot ID
-    Berco                   NVARCHAR(255),  -- loading spot name
-    PortoAtracacao          NVARCHAR(255),  -- port name
-    Coordenadas             VARCHAR(100),   -- map location
-    ApelidoInstalacao       NVARCHAR(255),  -- port nickname
-    ComplexoPortuario       NVARCHAR(255),  -- group of nearby ports
-    TipoAutoridade          NVARCHAR(255),  -- public or private port
-    DataAtracacao           VARCHAR(50),    -- when the ship parked at the loading spot
-    DataChegada             VARCHAR(50),    -- when the ship arrived and started waiting
-    DataDesatracacao        VARCHAR(50),    -- when the ship left the loading spot
-    DataInicioOperacao      VARCHAR(50),    -- when loading started
-    DataTerminoOperacao     VARCHAR(50),    -- when loading finished
-    Ano                     VARCHAR(50),    -- year
-    Mes                     VARCHAR(50),    -- month
-    TipoOperacao            NVARCHAR(255),  -- why the ship came
-    TipoNavegacao           NVARCHAR(255),  -- overseas or local trip
-    NacionalidadeArmador    VARCHAR(50),    -- ship owner's nationality code
-    FlagMCOperacaoAtracacao VARCHAR(50),    -- 1 = cargo was moved
-    Terminal                NVARCHAR(255),  -- terminal name
-    Municipio               NVARCHAR(255),  -- city
-    UF                      NVARCHAR(255),  -- state name
-    SGUF                    VARCHAR(50),    -- state short code
-    RegiaoGeografica        NVARCHAR(255),  -- region of Brazil
-    RegiaoHidrografica      NVARCHAR(255),  -- river region
-    InstalacaoEmRio         NVARCHAR(255),  -- is the port on a river?
-    NumeroCapitania         VARCHAR(100),   -- harbour master number
-    NumeroIMO               VARCHAR(100)    -- the ship's own ID number
+    IDAtracacao              VARCHAR(50),
+    CDTUP                    VARCHAR(50),
+    IDBerco                  VARCHAR(50),
+    Berco                    NVARCHAR(255),
+    PortoAtracacao           NVARCHAR(255),
+    Coordenadas              VARCHAR(100),
+    ApelidoInstalacao        NVARCHAR(255),
+    ComplexoPortuario        NVARCHAR(255),
+    TipoAutoridade           NVARCHAR(255),
+    DataAtracacao            VARCHAR(50),
+    DataChegada              VARCHAR(50),
+    DataDesatracacao         VARCHAR(50),
+    DataInicioOperacao       VARCHAR(50),
+    DataTerminoOperacao      VARCHAR(50),
+    Ano                      VARCHAR(50),
+    Mes                      VARCHAR(50),
+    TipoOperacao             NVARCHAR(255),
+    TipoNavegacao            NVARCHAR(255),
+    NacionalidadeArmador     VARCHAR(50),
+    FlagMCOperacaoAtracacao  VARCHAR(50),
+    Terminal                 NVARCHAR(255),
+    Municipio                NVARCHAR(255),
+    UF                       NVARCHAR(255),
+    SGUF                     VARCHAR(50),
+    RegiaoGeografica         NVARCHAR(255),
+    RegiaoHidrografica       NVARCHAR(255),
+    InstalacaoEmRio          NVARCHAR(255),
+    NumeroCapitania          VARCHAR(100),
+    NumeroIMO                VARCHAR(100)
 );
+GO
 
-BULK INSERT Raw_Atracacao
-FROM 'D:\PitToPort\raw\2021\2021Atracacao.csv'
-WITH (FORMAT = 'CSV', FIRSTROW = 2, FIELDTERMINATOR = ';', ROWTERMINATOR = '0x0d0a', CODEPAGE = '65001');
+IF OBJECT_ID('Raw_ShipVisits') IS NULL
+BEGIN
+    TRUNCATE TABLE Raw_Atracacao;
 
-BULK INSERT Raw_Atracacao
-FROM 'D:\PitToPort\raw\2022\2022Atracacao.csv'
-WITH (FORMAT = 'CSV', FIRSTROW = 2, FIELDTERMINATOR = ';', ROWTERMINATOR = '0x0d0a', CODEPAGE = '65001');
+    BULK INSERT Raw_Atracacao
+    FROM 'D:\PitToPort\raw\2021\2021Atracacao.csv'
+    WITH (FORMAT = 'CSV', FIRSTROW = 2, FIELDTERMINATOR = ';', ROWTERMINATOR = '0x0d0a', CODEPAGE = '65001');
 
-BULK INSERT Raw_Atracacao
-FROM 'D:\PitToPort\raw\2023\2023Atracacao.csv'
-WITH (FORMAT = 'CSV', FIRSTROW = 2, FIELDTERMINATOR = ';', ROWTERMINATOR = '0x0d0a', CODEPAGE = '65001');
+    BULK INSERT Raw_Atracacao
+    FROM 'D:\PitToPort\raw\2022\2022Atracacao.csv'
+    WITH (FORMAT = 'CSV', FIRSTROW = 2, FIELDTERMINATOR = ';', ROWTERMINATOR = '0x0d0a', CODEPAGE = '65001');
 
-BULK INSERT Raw_Atracacao
-FROM 'D:\PitToPort\raw\2024\2024Atracacao.csv'
-WITH (FORMAT = 'CSV', FIRSTROW = 2, FIELDTERMINATOR = ';', ROWTERMINATOR = '0x0d0a', CODEPAGE = '65001');
+    BULK INSERT Raw_Atracacao
+    FROM 'D:\PitToPort\raw\2023\2023Atracacao.csv'
+    WITH (FORMAT = 'CSV', FIRSTROW = 2, FIELDTERMINATOR = ';', ROWTERMINATOR = '0x0d0a', CODEPAGE = '65001');
 
-BULK INSERT Raw_Atracacao
-FROM 'D:\PitToPort\raw\2025\2025Atracacao.csv'
-WITH (FORMAT = 'CSV', FIRSTROW = 2, FIELDTERMINATOR = ';', ROWTERMINATOR = '0x0d0a', CODEPAGE = '65001');
+    BULK INSERT Raw_Atracacao
+    FROM 'D:\PitToPort\raw\2024\2024Atracacao.csv'
+    WITH (FORMAT = 'CSV', FIRSTROW = 2, FIELDTERMINATOR = ';', ROWTERMINATOR = '0x0d0a', CODEPAGE = '65001');
 
--- Check every row arrived (should be 481304)
-SELECT COUNT(*) AS total_rows
-FROM Raw_Atracacao;
+    BULK INSERT Raw_Atracacao
+    FROM 'D:\PitToPort\raw\2025\2025Atracacao.csv'
+    WITH (FORMAT = 'CSV', FIRSTROW = 2, FIELDTERMINATOR = ';', ROWTERMINATOR = '0x0d0a', CODEPAGE = '65001');
+END;
+GO
 
 
--- 1.2.5 Make and fill the cargo table
--- WHAT: this shows what each ship carried and how much. It's the biggest table, about 11.7 million rows.
--- NOTE: this one takes a few minutes.
--- WHY VARCHAR: NVARCHAR takes twice the space, and SQL Server Express has a 10 GB limit.
-
-DROP TABLE IF EXISTS Raw_Carga;  -- remove the old copy, so it's safe to run again
-
+-- 1.2.4 Cargo: load the original data, still in Portuguese
+-- WHAT: what each ship carried and how heavy it was.
+IF OBJECT_ID('Raw_Cargo') IS NULL AND OBJECT_ID('Raw_Carga') IS NULL
 CREATE TABLE Raw_Carga (
-    IDCarga                    VARCHAR(50),   -- cargo row ID
-    IDAtracacao                VARCHAR(50),   -- ship visit ID (links to the ship visits table)
-    Origem                     VARCHAR(50),   -- where the cargo came from
-    Destino                    VARCHAR(50),   -- where the cargo is going
-    CDMercadoria               VARCHAR(50),   -- cargo code (2601 = iron ore)
-    TipoOperacaoCarga          VARCHAR(255),  -- export, import and so on
-    CargaGeralAcondicionamento VARCHAR(255),  -- loose or in containers
-    ConteinerEstado            VARCHAR(50),   -- container full or empty
-    TipoNavegacao              VARCHAR(255),  -- overseas or local trip
-    FlagAutorizacao            VARCHAR(50),   -- S = approved record
-    FlagCabotagem              VARCHAR(50),   -- 1 = local coastal trip
-    FlagCabotagemMovimentacao  VARCHAR(50),   -- 1 = counted as coastal cargo
-    FlagConteinerTamanho       VARCHAR(50),   -- container size
-    FlagLongoCurso             VARCHAR(50),   -- 1 = overseas trip
-    FlagMCOperacaoCarga        VARCHAR(50),   -- 1 = counts as real cargo movement
-    FlagOffshore               VARCHAR(50),   -- 1 = offshore
-    FlagTransporteViaInterior  VARCHAR(50),   -- 1 = moved by river
-    PercursoViasInteriores     VARCHAR(255),  -- river route type
-    PercursoInteriores         VARCHAR(255),  -- river route type (second column)
-    STNaturezaCarga            VARCHAR(255),  -- one cargo type on the ship, or shared
-    STSH2                      VARCHAR(255),  -- same idea, by broad product group
-    STSH4                      VARCHAR(255),  -- same idea, by exact product
-    NaturezaCarga              VARCHAR(255),  -- type of cargo, like dry bulk or liquid
-    Sentido                    VARCHAR(50),   -- loaded or unloaded
-    TEU                        VARCHAR(50),   -- number of containers
-    QTCarga                    VARCHAR(50),   -- quantity
-    VLPesoCargaBruta           VARCHAR(50)    -- weight in tonnes
+    IDCarga                     VARCHAR(50),
+    IDAtracacao                 VARCHAR(50),
+    Origem                      VARCHAR(50),
+    Destino                     VARCHAR(50),
+    CDMercadoria                VARCHAR(50),
+    TipoOperacaoCarga           VARCHAR(255),
+    CargaGeralAcondicionamento  VARCHAR(255),
+    ConteinerEstado             VARCHAR(50),
+    TipoNavegacao               VARCHAR(255),
+    FlagAutorizacao             VARCHAR(50),
+    FlagCabotagem               VARCHAR(50),
+    FlagCabotagemMovimentacao   VARCHAR(50),
+    FlagConteinerTamanho        VARCHAR(50),
+    FlagLongoCurso              VARCHAR(50),
+    FlagMCOperacaoCarga         VARCHAR(50),
+    FlagOffshore                VARCHAR(50),
+    FlagTransporteViaInterior   VARCHAR(50),
+    PercursoViasInteriores      VARCHAR(255),
+    PercursoInteriores          VARCHAR(255),
+    STNaturezaCarga             VARCHAR(255),
+    STSH2                       VARCHAR(255),
+    STSH4                       VARCHAR(255),
+    NaturezaCarga               VARCHAR(255),
+    Sentido                     VARCHAR(50),
+    TEU                         VARCHAR(50),
+    QTCarga                     VARCHAR(50),
+    VLPesoCargaBruta            VARCHAR(50)
 );
+GO
 
--- TABLOCK = lock the table while loading, which makes big loads faster
-BULK INSERT Raw_Carga
-FROM 'D:\PitToPort\raw\2021\2021Carga.csv'
-WITH (FORMAT = 'CSV', FIRSTROW = 2, FIELDTERMINATOR = ';', ROWTERMINATOR = '0x0d0a', CODEPAGE = '65001', TABLOCK);
+IF OBJECT_ID('Raw_Cargo') IS NULL
+BEGIN
+    TRUNCATE TABLE Raw_Carga;
 
-BULK INSERT Raw_Carga
-FROM 'D:\PitToPort\raw\2022\2022Carga.csv'
-WITH (FORMAT = 'CSV', FIRSTROW = 2, FIELDTERMINATOR = ';', ROWTERMINATOR = '0x0d0a', CODEPAGE = '65001', TABLOCK);
+    BULK INSERT Raw_Carga
+    FROM 'D:\PitToPort\raw\2021\2021Carga.csv'
+    WITH (FORMAT = 'CSV', FIRSTROW = 2, FIELDTERMINATOR = ';', ROWTERMINATOR = '0x0d0a', CODEPAGE = '65001', TABLOCK);
 
-BULK INSERT Raw_Carga
-FROM 'D:\PitToPort\raw\2023\2023Carga.csv'
-WITH (FORMAT = 'CSV', FIRSTROW = 2, FIELDTERMINATOR = ';', ROWTERMINATOR = '0x0d0a', CODEPAGE = '65001', TABLOCK);
+    BULK INSERT Raw_Carga
+    FROM 'D:\PitToPort\raw\2022\2022Carga.csv'
+    WITH (FORMAT = 'CSV', FIRSTROW = 2, FIELDTERMINATOR = ';', ROWTERMINATOR = '0x0d0a', CODEPAGE = '65001', TABLOCK);
 
-BULK INSERT Raw_Carga
-FROM 'D:\PitToPort\raw\2024\2024Carga.csv'
-WITH (FORMAT = 'CSV', FIRSTROW = 2, FIELDTERMINATOR = ';', ROWTERMINATOR = '0x0d0a', CODEPAGE = '65001', TABLOCK);
+    BULK INSERT Raw_Carga
+    FROM 'D:\PitToPort\raw\2023\2023Carga.csv'
+    WITH (FORMAT = 'CSV', FIRSTROW = 2, FIELDTERMINATOR = ';', ROWTERMINATOR = '0x0d0a', CODEPAGE = '65001', TABLOCK);
 
-BULK INSERT Raw_Carga
-FROM 'D:\PitToPort\raw\2025\2025Carga.csv'
-WITH (FORMAT = 'CSV', FIRSTROW = 2, FIELDTERMINATOR = ';', ROWTERMINATOR = '0x0d0a', CODEPAGE = '65001', TABLOCK);
+    BULK INSERT Raw_Carga
+    FROM 'D:\PitToPort\raw\2024\2024Carga.csv'
+    WITH (FORMAT = 'CSV', FIRSTROW = 2, FIELDTERMINATOR = ';', ROWTERMINATOR = '0x0d0a', CODEPAGE = '65001', TABLOCK);
 
--- Check every row arrived (should be 11733251)
-SELECT COUNT(*) AS total_rows
-FROM Raw_Carga;
+    BULK INSERT Raw_Carga
+    FROM 'D:\PitToPort\raw\2025\2025Carga.csv'
+    WITH (FORMAT = 'CSV', FIRSTROW = 2, FIELDTERMINATOR = ';', ROWTERMINATOR = '0x0d0a', CODEPAGE = '65001', TABLOCK);
+END;
+GO
+
+
+-- 1.2.5 Translate every name from Portuguese to English
+-- WHAT: renames every table and column. The note on each line says what the Portuguese word means.
+-- WHY: the rest of the project can then be read in plain English, and anyone can trace a name back to the source.
+
+-- Visit times
+IF OBJECT_ID('Raw_TemposAtracacao') IS NOT NULL
+BEGIN
+    EXEC sp_rename 'Raw_TemposAtracacao.IDAtracacao', 'VisitID', 'COLUMN';                    -- ship visit ID
+    EXEC sp_rename 'Raw_TemposAtracacao.TEsperaAtracacao', 'WaitHours', 'COLUMN';             -- hours waiting for a loading spot
+    EXEC sp_rename 'Raw_TemposAtracacao.TEsperaInicioOp', 'BeforeLoadingHours', 'COLUMN';     -- hours parked before loading starts
+    EXEC sp_rename 'Raw_TemposAtracacao.TOperacao', 'LoadingHours', 'COLUMN';                 -- hours loading
+    EXEC sp_rename 'Raw_TemposAtracacao.TEsperaDesatracacao', 'AfterLoadingHours', 'COLUMN';  -- hours parked after loading ends
+    EXEC sp_rename 'Raw_TemposAtracacao.TAtracado', 'ParkedHours', 'COLUMN';                  -- total hours in the loading spot
+    EXEC sp_rename 'Raw_TemposAtracacao.TEstadia', 'TotalHours', 'COLUMN';                    -- total hours at the port
+    EXEC sp_rename 'Raw_TemposAtracacao', 'Raw_VisitTimes';                                   -- the whole table: visit times
+END;
+GO
+
+-- Stoppages
+IF OBJECT_ID('Raw_Paralisacao') IS NOT NULL
+BEGIN
+    EXEC sp_rename 'Raw_Paralisacao.IDTemposDescontos', 'StoppageID', 'COLUMN';             -- stoppage ID
+    EXEC sp_rename 'Raw_Paralisacao.IDAtracacao', 'VisitID', 'COLUMN';                      -- ship visit ID
+    EXEC sp_rename 'Raw_Paralisacao.DescricaoTempoDesconto', 'ReasonPortuguese', 'COLUMN';  -- why it stopped
+    EXEC sp_rename 'Raw_Paralisacao.DTInicio', 'StoppedAt', 'COLUMN';                       -- when it stopped
+    EXEC sp_rename 'Raw_Paralisacao.DTTermino', 'RestartedAt', 'COLUMN';                    -- when it started again
+    EXEC sp_rename 'Raw_Paralisacao', 'Raw_Stoppages';                                      -- the whole table: stoppages
+END;
+GO
+
+-- Ship visits
+IF OBJECT_ID('Raw_Atracacao') IS NOT NULL
+BEGIN
+    EXEC sp_rename 'Raw_Atracacao.IDAtracacao', 'VisitID', 'COLUMN';                     -- ship visit ID
+    EXEC sp_rename 'Raw_Atracacao.CDTUP', 'PortCode', 'COLUMN';                          -- port code
+    EXEC sp_rename 'Raw_Atracacao.IDBerco', 'BerthID', 'COLUMN';                         -- loading spot ID
+    EXEC sp_rename 'Raw_Atracacao.Berco', 'BerthName', 'COLUMN';                         -- loading spot name
+    EXEC sp_rename 'Raw_Atracacao.PortoAtracacao', 'PortName', 'COLUMN';                 -- port name
+    EXEC sp_rename 'Raw_Atracacao.Coordenadas', 'MapLocation', 'COLUMN';                 -- map location
+    EXEC sp_rename 'Raw_Atracacao.ApelidoInstalacao', 'PortNickname', 'COLUMN';          -- port nickname
+    EXEC sp_rename 'Raw_Atracacao.ComplexoPortuario', 'PortGroup', 'COLUMN';             -- group of nearby ports
+    EXEC sp_rename 'Raw_Atracacao.TipoAutoridade', 'PublicOrPrivate', 'COLUMN';          -- public or private port
+    EXEC sp_rename 'Raw_Atracacao.DataAtracacao', 'ParkedAt', 'COLUMN';                  -- when the ship parked at the loading spot
+    EXEC sp_rename 'Raw_Atracacao.DataChegada', 'ArrivedAt', 'COLUMN';                   -- when the ship arrived and started waiting
+    EXEC sp_rename 'Raw_Atracacao.DataDesatracacao', 'LeftAt', 'COLUMN';                 -- when the ship left the loading spot
+    EXEC sp_rename 'Raw_Atracacao.DataInicioOperacao', 'LoadingStarted', 'COLUMN';       -- when loading started
+    EXEC sp_rename 'Raw_Atracacao.DataTerminoOperacao', 'LoadingEnded', 'COLUMN';        -- when loading finished
+    EXEC sp_rename 'Raw_Atracacao.Ano', 'VisitYear', 'COLUMN';                           -- year
+    EXEC sp_rename 'Raw_Atracacao.Mes', 'VisitMonth', 'COLUMN';                          -- month
+    EXEC sp_rename 'Raw_Atracacao.TipoOperacao', 'VisitReason', 'COLUMN';                -- why the ship came
+    EXEC sp_rename 'Raw_Atracacao.TipoNavegacao', 'TripType', 'COLUMN';                  -- overseas or local trip
+    EXEC sp_rename 'Raw_Atracacao.NacionalidadeArmador', 'OwnerNationality', 'COLUMN';   -- ship owner's nationality code
+    EXEC sp_rename 'Raw_Atracacao.FlagMCOperacaoAtracacao', 'CargoMovedFlag', 'COLUMN';  -- 1 = cargo was moved
+    EXEC sp_rename 'Raw_Atracacao.Terminal', 'TerminalName', 'COLUMN';                   -- terminal name
+    EXEC sp_rename 'Raw_Atracacao.Municipio', 'City', 'COLUMN';                          -- city
+    EXEC sp_rename 'Raw_Atracacao.UF', 'StateName', 'COLUMN';                            -- state name
+    EXEC sp_rename 'Raw_Atracacao.SGUF', 'StateCode', 'COLUMN';                          -- state short code
+    EXEC sp_rename 'Raw_Atracacao.RegiaoGeografica', 'Region', 'COLUMN';                 -- region of Brazil
+    EXEC sp_rename 'Raw_Atracacao.RegiaoHidrografica', 'RiverRegion', 'COLUMN';          -- river region
+    EXEC sp_rename 'Raw_Atracacao.InstalacaoEmRio', 'OnRiver', 'COLUMN';                 -- is the port on a river?
+    EXEC sp_rename 'Raw_Atracacao.NumeroCapitania', 'HarbourMasterNumber', 'COLUMN';     -- harbour master number
+    EXEC sp_rename 'Raw_Atracacao.NumeroIMO', 'ShipNumber', 'COLUMN';                    -- the ship's own ID number
+    EXEC sp_rename 'Raw_Atracacao', 'Raw_ShipVisits';                                    -- the whole table: ship visits
+END;
+GO
+
+-- Cargo
+IF OBJECT_ID('Raw_Carga') IS NOT NULL
+BEGIN
+    EXEC sp_rename 'Raw_Carga.IDCarga', 'CargoID', 'COLUMN';                              -- cargo row ID
+    EXEC sp_rename 'Raw_Carga.IDAtracacao', 'VisitID', 'COLUMN';                          -- ship visit ID (links to the ship visits table)
+    EXEC sp_rename 'Raw_Carga.Origem', 'CameFrom', 'COLUMN';                              -- where the cargo came from
+    EXEC sp_rename 'Raw_Carga.Destino', 'GoingTo', 'COLUMN';                              -- where the cargo is going
+    EXEC sp_rename 'Raw_Carga.CDMercadoria', 'GoodsCode', 'COLUMN';                       -- cargo code (2601 = iron ore)
+    EXEC sp_rename 'Raw_Carga.TipoOperacaoCarga', 'CargoMoveType', 'COLUMN';              -- export, import and so on
+    EXEC sp_rename 'Raw_Carga.CargaGeralAcondicionamento', 'LooseOrContainer', 'COLUMN';  -- loose or in containers
+    EXEC sp_rename 'Raw_Carga.ConteinerEstado', 'ContainerFullOrEmpty', 'COLUMN';         -- container full or empty
+    EXEC sp_rename 'Raw_Carga.TipoNavegacao', 'TripType', 'COLUMN';                       -- overseas or local trip
+    EXEC sp_rename 'Raw_Carga.FlagAutorizacao', 'ApprovedFlag', 'COLUMN';                 -- S = approved record
+    EXEC sp_rename 'Raw_Carga.FlagCabotagem', 'CoastalTripFlag', 'COLUMN';                -- 1 = local coastal trip
+    EXEC sp_rename 'Raw_Carga.FlagCabotagemMovimentacao', 'CoastalCargoFlag', 'COLUMN';   -- 1 = counted as coastal cargo
+    EXEC sp_rename 'Raw_Carga.FlagConteinerTamanho', 'ContainerSize', 'COLUMN';           -- container size
+    EXEC sp_rename 'Raw_Carga.FlagLongoCurso', 'OverseasTripFlag', 'COLUMN';              -- 1 = overseas trip
+    EXEC sp_rename 'Raw_Carga.FlagMCOperacaoCarga', 'RealCargoFlag', 'COLUMN';            -- 1 = counts as real cargo movement
+    EXEC sp_rename 'Raw_Carga.FlagOffshore', 'OffshoreFlag', 'COLUMN';                    -- 1 = offshore
+    EXEC sp_rename 'Raw_Carga.FlagTransporteViaInterior', 'RiverTripFlag', 'COLUMN';      -- 1 = moved by river
+    EXEC sp_rename 'Raw_Carga.PercursoViasInteriores', 'RiverRoute1', 'COLUMN';           -- river route type
+    EXEC sp_rename 'Raw_Carga.PercursoInteriores', 'RiverRoute2', 'COLUMN';               -- river route type (second column)
+    EXEC sp_rename 'Raw_Carga.STNaturezaCarga', 'OneCargoTypeOrShared', 'COLUMN';         -- one cargo type on the ship, or shared
+    EXEC sp_rename 'Raw_Carga.STSH2', 'OneProductGroupOrShared', 'COLUMN';                -- same idea, by broad product group
+    EXEC sp_rename 'Raw_Carga.STSH4', 'OneProductOrShared', 'COLUMN';                     -- same idea, by exact product
+    EXEC sp_rename 'Raw_Carga.NaturezaCarga', 'CargoType', 'COLUMN';                      -- type of cargo, like dry bulk or liquid
+    EXEC sp_rename 'Raw_Carga.Sentido', 'Direction', 'COLUMN';                            -- loaded or unloaded
+    EXEC sp_rename 'Raw_Carga.TEU', 'ContainerCount', 'COLUMN';                           -- number of containers
+    EXEC sp_rename 'Raw_Carga.QTCarga', 'Quantity', 'COLUMN';                             -- quantity
+    EXEC sp_rename 'Raw_Carga.VLPesoCargaBruta', 'WeightTonnes', 'COLUMN';                -- weight in tonnes
+    EXEC sp_rename 'Raw_Carga', 'Raw_Cargo';                                              -- the whole table: cargo
+END;
+GO
+
+-- Words inside the data that stay in Portuguese
+-- Embarcados    = loaded onto the ship
+-- Desembarcados = unloaded
+-- Longo Curso   = overseas trip
+-- Cabotagem     = trip along the coast
+-- Interior      = river trip
+-- The stoppage reasons are translated in step 2.5.4
+
+
+-- 1.2.6 Check every row arrived
+-- LOOK FOR: should_be and i_got match on every line.
+SELECT 'Ship visits' AS table_name, 481304 AS should_be, COUNT(*) AS i_got FROM Raw_ShipVisits
+UNION ALL
+SELECT 'Visit times', 481304, COUNT(*) FROM Raw_VisitTimes
+UNION ALL
+SELECT 'Stoppages', 787452, COUNT(*) FROM Raw_Stoppages
+UNION ALL
+SELECT 'Cargo', 11733251, COUNT(*) FROM Raw_Cargo;
+GO
 
 
 -- 1.3 Look at how the tables are built
@@ -268,6 +383,7 @@ SELECT TABLE_NAME,
 FROM INFORMATION_SCHEMA.COLUMNS   -- a built-in list SQL Server keeps about your tables
 WHERE TABLE_NAME LIKE 'Raw%'      -- only our raw tables
 ORDER BY TABLE_NAME, ORDINAL_POSITION;
+GO
 
 
 -- 1.4.1 Look at some real rows
@@ -275,16 +391,17 @@ ORDER BY TABLE_NAME, ORDINAL_POSITION;
 -- LOOK FOR: broken letters (like BerÃ§o), extra .0 on the IDs, and NULL (which means the value is missing).
 
 SELECT TOP 10 *
-FROM Raw_Atracacao;        -- ship visits
+FROM Raw_ShipVisits;        -- ship visits
 
 SELECT TOP 10 *
-FROM Raw_TemposAtracacao;  -- hours for each part of the visit
+FROM Raw_VisitTimes;  -- hours for each part of the visit
 
 SELECT TOP 10 *
-FROM Raw_Paralisacao;      -- loading stoppages
+FROM Raw_Stoppages;      -- loading stoppages
 
 SELECT TOP 10 *
-FROM Raw_Carga;            -- cargo
+FROM Raw_Cargo;            -- cargo
+GO
 
 
 -- 1.4.2 See the different values in the columns we'll filter on
@@ -292,29 +409,30 @@ FROM Raw_Carga;            -- cargo
 -- LOOK FOR: the same thing written two ways, like 2601 and 2601.0.
 
 -- How is the iron ore code written?
-SELECT CDMercadoria,
+SELECT GoodsCode,
        COUNT(*) AS total_rows
-FROM Raw_Carga
-WHERE CDMercadoria LIKE '2601%'   -- anything that starts with 2601
-GROUP BY CDMercadoria;
+FROM Raw_Cargo
+WHERE GoodsCode LIKE '2601%'   -- anything that starts with 2601
+GROUP BY GoodsCode;
 
 -- Loaded or unloaded?
-SELECT Sentido,
+SELECT Direction,
        COUNT(*) AS total_rows
-FROM Raw_Carga
-GROUP BY Sentido;
+FROM Raw_Cargo
+GROUP BY Direction;
 
 -- Overseas or local trip?
-SELECT TipoNavegacao,
+SELECT TripType,
        COUNT(*) AS total_rows
-FROM Raw_Carga
-GROUP BY TipoNavegacao;
+FROM Raw_Cargo
+GROUP BY TripType;
 
 -- Does it count as real cargo movement? (1 = yes)
-SELECT FlagMCOperacaoCarga,
+SELECT RealCargoFlag,
        COUNT(*) AS total_rows
-FROM Raw_Carga
-GROUP BY FlagMCOperacaoCarga;
+FROM Raw_Cargo
+GROUP BY RealCargoFlag;
+GO
 
 
 -- FINDINGS 1.4.2: iron ore is written two ways
@@ -329,17 +447,18 @@ GROUP BY FlagMCOperacaoCarga;
 
 -- The 10 longest waits
 SELECT TOP 10
-       IDAtracacao,
-       TRY_CONVERT(FLOAT, TEsperaAtracacao) AS wait_hours,
-       TRY_CONVERT(FLOAT, TEsperaAtracacao) / 24 AS wait_days
-FROM Raw_TemposAtracacao
+       VisitID,
+       TRY_CONVERT(FLOAT, WaitHours) AS wait_hours,
+       TRY_CONVERT(FLOAT, WaitHours) / 24 AS wait_days
+FROM Raw_VisitTimes
 ORDER BY wait_hours DESC;
 
 -- Smallest, largest and average wait
-SELECT MIN(TRY_CONVERT(FLOAT, TEsperaAtracacao)) AS shortest_wait,
-       MAX(TRY_CONVERT(FLOAT, TEsperaAtracacao)) AS longest_wait,
-       AVG(TRY_CONVERT(FLOAT, TEsperaAtracacao)) AS average_wait
-FROM Raw_TemposAtracacao;
+SELECT MIN(TRY_CONVERT(FLOAT, WaitHours)) AS shortest_wait,
+       MAX(TRY_CONVERT(FLOAT, WaitHours)) AS longest_wait,
+       AVG(TRY_CONVERT(FLOAT, WaitHours)) AS average_wait
+FROM Raw_VisitTimes;
+GO
 
 
 -- FINDINGS 1.4.3: some recorded waits can't be right
@@ -353,15 +472,16 @@ FROM Raw_TemposAtracacao;
 
 SELECT COUNT(*) AS blank_waits,
 
-       SUM(CASE WHEN a.DataChegada = a.DataAtracacao THEN 1 ELSE 0 END) AS really_zero,
+       SUM(CASE WHEN a.ArrivedAt = a.ParkedAt THEN 1 ELSE 0 END) AS really_zero,
 
-       SUM(CASE WHEN a.DataChegada IS NULL
-                  OR a.DataAtracacao IS NULL THEN 1 ELSE 0 END) AS dates_missing
+       SUM(CASE WHEN a.ArrivedAt IS NULL
+                  OR a.ParkedAt IS NULL THEN 1 ELSE 0 END) AS dates_missing
 
-FROM Raw_TemposAtracacao AS t
-JOIN Raw_Atracacao AS a
-    ON t.IDAtracacao = a.IDAtracacao   -- match each wait to its ship visit
-WHERE t.TEsperaAtracacao IS NULL;      -- only the blank ones
+FROM Raw_VisitTimes AS t
+JOIN Raw_ShipVisits AS a
+    ON t.VisitID = a.VisitID   -- match each wait to its ship visit
+WHERE t.WaitHours IS NULL;      -- only the blank ones
+GO
 
 
 -- FINDINGS 1.4.4: 48,046 waits are blank, and blank doesn't always mean missing
@@ -378,27 +498,28 @@ WHERE t.TEsperaAtracacao IS NULL;      -- only the blank ones
 
 -- How long were these waits really?
 SELECT COUNT(*) AS total_rows,
-       MIN(DATEDIFF(HOUR, TRY_CONVERT(DATETIME, a.DataChegada, 103), TRY_CONVERT(DATETIME, a.DataAtracacao, 103))) AS shortest_hours,
-       MAX(DATEDIFF(HOUR, TRY_CONVERT(DATETIME, a.DataChegada, 103), TRY_CONVERT(DATETIME, a.DataAtracacao, 103))) AS longest_hours
-FROM Raw_TemposAtracacao AS t
-JOIN Raw_Atracacao AS a
-    ON t.IDAtracacao = a.IDAtracacao
-WHERE t.TEsperaAtracacao IS NULL
-AND a.DataChegada <> a.DataAtracacao;   -- <> means "not equal to"
+       MIN(DATEDIFF(HOUR, TRY_CONVERT(DATETIME, a.ArrivedAt, 103), TRY_CONVERT(DATETIME, a.ParkedAt, 103))) AS shortest_hours,
+       MAX(DATEDIFF(HOUR, TRY_CONVERT(DATETIME, a.ArrivedAt, 103), TRY_CONVERT(DATETIME, a.ParkedAt, 103))) AS longest_hours
+FROM Raw_VisitTimes AS t
+JOIN Raw_ShipVisits AS a
+    ON t.VisitID = a.VisitID
+WHERE t.WaitHours IS NULL
+AND a.ArrivedAt <> a.ParkedAt;   -- <> means "not equal to"
 
 -- See 10 of them
 SELECT TOP 10
-       a.IDAtracacao,
-       a.PortoAtracacao,
-       a.DataChegada,      -- arrived
-       a.DataAtracacao,    -- parked at the loading spot
-       DATEDIFF(HOUR, TRY_CONVERT(DATETIME, a.DataChegada, 103), TRY_CONVERT(DATETIME, a.DataAtracacao, 103)) AS wait_hours
-FROM Raw_TemposAtracacao AS t
-JOIN Raw_Atracacao AS a
-    ON t.IDAtracacao = a.IDAtracacao
-WHERE t.TEsperaAtracacao IS NULL
-AND a.DataChegada <> a.DataAtracacao
+       a.VisitID,
+       a.PortName,
+       a.ArrivedAt,      -- arrived
+       a.ParkedAt,    -- parked at the loading spot
+       DATEDIFF(HOUR, TRY_CONVERT(DATETIME, a.ArrivedAt, 103), TRY_CONVERT(DATETIME, a.ParkedAt, 103)) AS wait_hours
+FROM Raw_VisitTimes AS t
+JOIN Raw_ShipVisits AS a
+    ON t.VisitID = a.VisitID
+WHERE t.WaitHours IS NULL
+AND a.ArrivedAt <> a.ParkedAt
 ORDER BY wait_hours DESC;
+GO
 
 -- FINDINGS 1.4.5: 14,601 waits are blank even though both dates are there
 -- The longest works out to 175,404 hours (20 years), which is impossible
@@ -413,27 +534,28 @@ ORDER BY wait_hours DESC;
 
 SELECT 'Ship visits' AS table_name,
        COUNT(*) AS total_rows,
-       COUNT(DISTINCT IDAtracacao) AS unique_ids,
-       SUM(CASE WHEN IDAtracacao IS NULL THEN 1 ELSE 0 END) AS missing_ids
-FROM Raw_Atracacao
+       COUNT(DISTINCT VisitID) AS unique_ids,
+       SUM(CASE WHEN VisitID IS NULL THEN 1 ELSE 0 END) AS missing_ids
+FROM Raw_ShipVisits
 UNION ALL
 SELECT 'Visit times',
        COUNT(*),
-       COUNT(DISTINCT IDAtracacao),
-       SUM(CASE WHEN IDAtracacao IS NULL THEN 1 ELSE 0 END)
-FROM Raw_TemposAtracacao
+       COUNT(DISTINCT VisitID),
+       SUM(CASE WHEN VisitID IS NULL THEN 1 ELSE 0 END)
+FROM Raw_VisitTimes
 UNION ALL
 SELECT 'Stoppages',
        COUNT(*),
-       COUNT(DISTINCT IDTemposDescontos),
-       SUM(CASE WHEN IDTemposDescontos IS NULL THEN 1 ELSE 0 END)
-FROM Raw_Paralisacao
+       COUNT(DISTINCT StoppageID),
+       SUM(CASE WHEN StoppageID IS NULL THEN 1 ELSE 0 END)
+FROM Raw_Stoppages
 UNION ALL
 SELECT 'Cargo',
        COUNT(*),
-       COUNT(DISTINCT IDCarga),
-       SUM(CASE WHEN IDCarga IS NULL THEN 1 ELSE 0 END)
-FROM Raw_Carga;
+       COUNT(DISTINCT CargoID),
+       SUM(CASE WHEN CargoID IS NULL THEN 1 ELSE 0 END)
+FROM Raw_Cargo;
+GO
 
 -- FINDINGS 1.5: three tables are perfect, one has a repeated ID
 -- Ship visits, visit times and cargo: every row has its own ID, with no repeats and no blanks
@@ -446,13 +568,14 @@ FROM Raw_Carga;
 -- LOOK FOR: are both rows exactly the same, or is something different?
 
 SELECT *
-FROM Raw_Paralisacao
-WHERE IDTemposDescontos IN (
-    SELECT IDTemposDescontos          -- this inner part finds the repeated ID
-    FROM Raw_Paralisacao
-    GROUP BY IDTemposDescontos
+FROM Raw_Stoppages
+WHERE StoppageID IN (
+    SELECT StoppageID          -- this inner part finds the repeated ID
+    FROM Raw_Stoppages
+    GROUP BY StoppageID
     HAVING COUNT(*) > 1               -- keep only IDs that appear more than once
 );
+GO
 -- FINDINGS 1.5.3: the repeated ID is two different stoppages, not a duplicate
 -- Row 1: ship visit 1563216, stopped for rain or bad weather on 24 March 2025
 -- Row 2: ship visit 1563220, stopped waiting for road transport on 25 April 2025
@@ -467,24 +590,25 @@ WHERE IDTemposDescontos IN (
 
 -- Cargo with no ship visit (we want 0)
 SELECT COUNT(*) AS cargo_with_no_ship
-FROM Raw_Carga AS c
-LEFT JOIN Raw_Atracacao AS a
-    ON c.IDAtracacao = a.IDAtracacao
-WHERE a.IDAtracacao IS NULL;
+FROM Raw_Cargo AS c
+LEFT JOIN Raw_ShipVisits AS a
+    ON c.VisitID = a.VisitID
+WHERE a.VisitID IS NULL;
 
 -- Stoppages with no ship visit (we want 0)
 SELECT COUNT(*) AS stoppages_with_no_ship
-FROM Raw_Paralisacao AS p
-LEFT JOIN Raw_Atracacao AS a
-    ON p.IDAtracacao = a.IDAtracacao
-WHERE a.IDAtracacao IS NULL;
+FROM Raw_Stoppages AS p
+LEFT JOIN Raw_ShipVisits AS a
+    ON p.VisitID = a.VisitID
+WHERE a.VisitID IS NULL;
 
 -- Ship visits with no cargo (some is normal, not every ship comes to load)
 SELECT COUNT(*) AS ships_with_no_cargo
-FROM Raw_Atracacao AS a
-LEFT JOIN Raw_Carga AS c
-    ON a.IDAtracacao = c.IDAtracacao
-WHERE c.IDAtracacao IS NULL;
+FROM Raw_ShipVisits AS a
+LEFT JOIN Raw_Cargo AS c
+    ON a.VisitID = c.VisitID
+WHERE c.VisitID IS NULL;
+GO
 
 
 -- FINDINGS 1.6: the tables link together cleanly
@@ -501,20 +625,21 @@ WHERE c.IDAtracacao IS NULL;
 
 -- The 5 ship visits with the most cargo rows
 SELECT TOP 5
-       IDAtracacao,
+       VisitID,
        COUNT(*) AS cargo_rows
-FROM Raw_Carga
-GROUP BY IDAtracacao
+FROM Raw_Cargo
+GROUP BY VisitID
 ORDER BY cargo_rows DESC;
 
 -- The average number of cargo rows per ship visit
 SELECT AVG(cargo_rows) AS average_cargo_rows
 FROM (
-    SELECT IDAtracacao,
+    SELECT VisitID,
            COUNT(*) AS cargo_rows
-    FROM Raw_Carga
-    GROUP BY IDAtracacao
+    FROM Raw_Cargo
+    GROUP BY VisitID
 ) AS cargo_per_ship;
+GO
 
 
 -- 1.7 Save the starting numbers
@@ -526,28 +651,29 @@ DROP TABLE IF EXISTS Check_StartingTotals;  -- remove the old copy, so it's safe
 SELECT 'Ship visits' AS what_we_counted,
        CAST(COUNT(*) AS DECIMAL(18,2)) AS total
 INTO Check_StartingTotals                   -- INTO saves the result as a new table
-FROM Raw_Atracacao
+FROM Raw_ShipVisits
 UNION ALL
 SELECT 'Visit times', COUNT(*)
-FROM Raw_TemposAtracacao
+FROM Raw_VisitTimes
 UNION ALL
 SELECT 'Stoppages', COUNT(*)
-FROM Raw_Paralisacao
+FROM Raw_Stoppages
 UNION ALL
 SELECT 'Cargo rows', COUNT(*)
-FROM Raw_Carga
+FROM Raw_Cargo
 UNION ALL
 SELECT 'Iron ore cargo rows', COUNT(*)
-FROM Raw_Carga
-WHERE CDMercadoria IN ('2601', '2601.0')    -- both ways iron ore is written
+FROM Raw_Cargo
+WHERE GoodsCode IN ('2601', '2601.0')    -- both ways iron ore is written
 UNION ALL
-SELECT 'Iron ore tonnes', CAST(SUM(TRY_CONVERT(FLOAT, VLPesoCargaBruta)) AS DECIMAL(18,2))
-FROM Raw_Carga
-WHERE CDMercadoria IN ('2601', '2601.0');
+SELECT 'Iron ore tonnes', CAST(SUM(TRY_CONVERT(FLOAT, WeightTonnes)) AS DECIMAL(18,2))
+FROM Raw_Cargo
+WHERE GoodsCode IN ('2601', '2601.0');
 
 -- See what we saved
 SELECT *
 FROM Check_StartingTotals;
+GO
 
 -- FINDINGS 1.7: starting totals saved
 -- Ship visits 481,304 | Visit times 481,304 | Stoppages 787,452 | Cargo rows 11,733,251
@@ -563,43 +689,44 @@ FROM Check_StartingTotals;
 -- WHAT: copies just the rows we need into new Clean tables. The Raw tables stay untouched.
 -- HOW: first keep the iron ore cargo, then keep only the ship visits, times and stoppages that belong to it.
 
-DROP TABLE IF EXISTS Clean_Carga;
-DROP TABLE IF EXISTS Clean_Atracacao;
-DROP TABLE IF EXISTS Clean_TemposAtracacao;
-DROP TABLE IF EXISTS Clean_Paralisacao;
+DROP TABLE IF EXISTS Clean_Cargo;
+DROP TABLE IF EXISTS Clean_ShipVisits;
+DROP TABLE IF EXISTS Clean_VisitTimes;
+DROP TABLE IF EXISTS Clean_Stoppages;
 
 -- Iron ore cargo only
 SELECT *
-INTO Clean_Carga
-FROM Raw_Carga
-WHERE CDMercadoria IN ('2601', '2601.0');
+INTO Clean_Cargo
+FROM Raw_Cargo
+WHERE GoodsCode IN ('2601', '2601.0');
 
 -- Only the ship visits that had iron ore
 SELECT *
-INTO Clean_Atracacao
-FROM Raw_Atracacao
-WHERE IDAtracacao IN (SELECT IDAtracacao FROM Clean_Carga);
+INTO Clean_ShipVisits
+FROM Raw_ShipVisits
+WHERE VisitID IN (SELECT VisitID FROM Clean_Cargo);
 
 -- Only the times for those ships
 SELECT *
-INTO Clean_TemposAtracacao
-FROM Raw_TemposAtracacao
-WHERE IDAtracacao IN (SELECT IDAtracacao FROM Clean_Carga);
+INTO Clean_VisitTimes
+FROM Raw_VisitTimes
+WHERE VisitID IN (SELECT VisitID FROM Clean_Cargo);
 
 -- Only the stoppages for those ships
 SELECT *
-INTO Clean_Paralisacao
-FROM Raw_Paralisacao
-WHERE IDAtracacao IN (SELECT IDAtracacao FROM Clean_Carga);
+INTO Clean_Stoppages
+FROM Raw_Stoppages
+WHERE VisitID IN (SELECT VisitID FROM Clean_Cargo);
 
 -- Count what we kept
-SELECT 'Cargo' AS table_name, COUNT(*) AS total_rows FROM Clean_Carga
+SELECT 'Cargo' AS table_name, COUNT(*) AS total_rows FROM Clean_Cargo
 UNION ALL
-SELECT 'Ship visits', COUNT(*) FROM Clean_Atracacao
+SELECT 'Ship visits', COUNT(*) FROM Clean_ShipVisits
 UNION ALL
-SELECT 'Visit times', COUNT(*) FROM Clean_TemposAtracacao
+SELECT 'Visit times', COUNT(*) FROM Clean_VisitTimes
 UNION ALL
-SELECT 'Stoppages', COUNT(*) FROM Clean_Paralisacao;
+SELECT 'Stoppages', COUNT(*) FROM Clean_Stoppages;
+GO
 
 -- FINDINGS 2.1: clean copies made, iron ore only
 -- Cargo went from 11,733,251 rows to 28,358, which matches our starting total
@@ -618,13 +745,13 @@ WITH cargo_check AS
 (
     SELECT *,
            ROW_NUMBER() OVER (
-               PARTITION BY IDAtracacao, Origem, Destino, TipoOperacaoCarga, Sentido, VLPesoCargaBruta
-               ORDER BY IDCarga
+               PARTITION BY VisitID, CameFrom, GoingTo, CargoMoveType, Direction, WeightTonnes
+               ORDER BY CargoID
            ) AS row_num
-    FROM Clean_Carga
+    FROM Clean_Cargo
 )
 SELECT COUNT(*) AS possible_repeats,
-       SUM(TRY_CONVERT(FLOAT, VLPesoCargaBruta)) AS tonnes_in_repeats
+       SUM(TRY_CONVERT(FLOAT, WeightTonnes)) AS tonnes_in_repeats
 FROM cargo_check
 WHERE row_num > 1;
 
@@ -633,22 +760,23 @@ WITH cargo_check AS
 (
     SELECT *,
            ROW_NUMBER() OVER (
-               PARTITION BY IDAtracacao, Origem, Destino, TipoOperacaoCarga, Sentido, VLPesoCargaBruta
-               ORDER BY IDCarga
+               PARTITION BY VisitID, CameFrom, GoingTo, CargoMoveType, Direction, WeightTonnes
+               ORDER BY CargoID
            ) AS row_num
-    FROM Clean_Carga
+    FROM Clean_Cargo
 )
 SELECT TOP 10
-       IDCarga,
-       IDAtracacao,
-       Origem,
-       Destino,
-       Sentido,
-       VLPesoCargaBruta,
+       CargoID,
+       VisitID,
+       CameFrom,
+       GoingTo,
+       Direction,
+       WeightTonnes,
        row_num
 FROM cargo_check
 WHERE row_num > 1
-ORDER BY TRY_CONVERT(FLOAT, VLPesoCargaBruta) DESC;
+ORDER BY TRY_CONVERT(FLOAT, WeightTonnes) DESC;
+GO
 
 
 -- FINDINGS 2.2: 915 cargo rows look like repeats, worth 14.2 million tonnes (0.7% of the iron ore)
@@ -662,27 +790,28 @@ ORDER BY TRY_CONVERT(FLOAT, VLPesoCargaBruta) DESC;
 
 WITH cargo_check AS
 (
-    SELECT IDAtracacao,
-           TRY_CONVERT(FLOAT, VLPesoCargaBruta) AS tonnes,
+    SELECT VisitID,
+           TRY_CONVERT(FLOAT, WeightTonnes) AS tonnes,
            ROW_NUMBER() OVER (
-               PARTITION BY IDAtracacao, Origem, Destino, TipoOperacaoCarga, Sentido, VLPesoCargaBruta
-               ORDER BY IDCarga
+               PARTITION BY VisitID, CameFrom, GoingTo, CargoMoveType, Direction, WeightTonnes
+               ORDER BY CargoID
            ) AS row_num
-    FROM Clean_Carga
+    FROM Clean_Cargo
 ),
 ship_totals AS
 (
-    SELECT IDAtracacao,
+    SELECT VisitID,
            SUM(tonnes) AS total_load,       -- the ship's load, counting every row
            MAX(row_num) AS most_repeats     -- above 1 means this ship has a repeat
     FROM cargo_check
-    GROUP BY IDAtracacao
+    GROUP BY VisitID
 )
 SELECT COUNT(*) AS ships_with_repeats,
        MAX(total_load) AS biggest_load,
        SUM(CASE WHEN total_load > 400000 THEN 1 ELSE 0 END) AS ships_over_400k
 FROM ship_totals
 WHERE most_repeats > 1;
+GO
 
 
 -- FINDINGS 2.2.4: the repeats are possible, so we keep them
@@ -698,21 +827,22 @@ WHERE most_repeats > 1;
 
 -- Ship visits
 SELECT COUNT(*) AS total_visits,
-       SUM(CASE WHEN DataChegada IS NULL THEN 1 ELSE 0 END) AS no_arrival,
-       SUM(CASE WHEN DataAtracacao IS NULL THEN 1 ELSE 0 END) AS no_parking,
-       SUM(CASE WHEN DataInicioOperacao IS NULL THEN 1 ELSE 0 END) AS no_loading_start,
-       SUM(CASE WHEN DataTerminoOperacao IS NULL THEN 1 ELSE 0 END) AS no_loading_end,
-       SUM(CASE WHEN DataDesatracacao IS NULL THEN 1 ELSE 0 END) AS no_departure,
-       SUM(CASE WHEN PortoAtracacao IS NULL THEN 1 ELSE 0 END) AS no_port_name,
-       SUM(CASE WHEN IDBerco IS NULL THEN 1 ELSE 0 END) AS no_berth
-FROM Clean_Atracacao;
+       SUM(CASE WHEN ArrivedAt IS NULL THEN 1 ELSE 0 END) AS no_arrival,
+       SUM(CASE WHEN ParkedAt IS NULL THEN 1 ELSE 0 END) AS no_parking,
+       SUM(CASE WHEN LoadingStarted IS NULL THEN 1 ELSE 0 END) AS no_loading_start,
+       SUM(CASE WHEN LoadingEnded IS NULL THEN 1 ELSE 0 END) AS no_loading_end,
+       SUM(CASE WHEN LeftAt IS NULL THEN 1 ELSE 0 END) AS no_departure,
+       SUM(CASE WHEN PortName IS NULL THEN 1 ELSE 0 END) AS no_port_name,
+       SUM(CASE WHEN BerthID IS NULL THEN 1 ELSE 0 END) AS no_berth
+FROM Clean_ShipVisits;
 
 -- Cargo
 SELECT COUNT(*) AS total_cargo_rows,
-       SUM(CASE WHEN VLPesoCargaBruta IS NULL THEN 1 ELSE 0 END) AS no_weight,
-       SUM(CASE WHEN Destino IS NULL THEN 1 ELSE 0 END) AS no_destination,
-       SUM(CASE WHEN Sentido IS NULL THEN 1 ELSE 0 END) AS no_direction
-FROM Clean_Carga;
+       SUM(CASE WHEN WeightTonnes IS NULL THEN 1 ELSE 0 END) AS no_weight,
+       SUM(CASE WHEN GoingTo IS NULL THEN 1 ELSE 0 END) AS no_destination,
+       SUM(CASE WHEN Direction IS NULL THEN 1 ELSE 0 END) AS no_direction
+FROM Clean_Cargo;
+GO
 
 
 -- FINDINGS 2.3: no missing values in the columns we need
@@ -727,38 +857,39 @@ FROM Clean_Carga;
 -- THEN: ALTER COLUMN changes the column from text to a real number column.
 
 -- Step 1: remove the .0
-UPDATE Clean_Atracacao
-SET IDAtracacao = TRY_CONVERT(INT, TRY_CONVERT(FLOAT, IDAtracacao));
+UPDATE Clean_ShipVisits
+SET VisitID = TRY_CONVERT(INT, TRY_CONVERT(FLOAT, VisitID));
 
-UPDATE Clean_TemposAtracacao
-SET IDAtracacao = TRY_CONVERT(INT, TRY_CONVERT(FLOAT, IDAtracacao));
+UPDATE Clean_VisitTimes
+SET VisitID = TRY_CONVERT(INT, TRY_CONVERT(FLOAT, VisitID));
 
-UPDATE Clean_Paralisacao
-SET IDAtracacao = TRY_CONVERT(INT, TRY_CONVERT(FLOAT, IDAtracacao)),
-    IDTemposDescontos = TRY_CONVERT(INT, TRY_CONVERT(FLOAT, IDTemposDescontos));
+UPDATE Clean_Stoppages
+SET VisitID = TRY_CONVERT(INT, TRY_CONVERT(FLOAT, VisitID)),
+    StoppageID = TRY_CONVERT(INT, TRY_CONVERT(FLOAT, StoppageID));
 
-UPDATE Clean_Carga
-SET IDAtracacao = TRY_CONVERT(INT, TRY_CONVERT(FLOAT, IDAtracacao)),
-    IDCarga = TRY_CONVERT(INT, TRY_CONVERT(FLOAT, IDCarga)),
-    CDMercadoria = '2601';     -- every row here is iron ore, so write it one way
+UPDATE Clean_Cargo
+SET VisitID = TRY_CONVERT(INT, TRY_CONVERT(FLOAT, VisitID)),
+    CargoID = TRY_CONVERT(INT, TRY_CONVERT(FLOAT, CargoID)),
+    GoodsCode = '2601';     -- every row here is iron ore, so write it one way
 
 -- Step 2: make them real number columns
-ALTER TABLE Clean_Atracacao ALTER COLUMN IDAtracacao INT;
-ALTER TABLE Clean_TemposAtracacao ALTER COLUMN IDAtracacao INT;
-ALTER TABLE Clean_Paralisacao ALTER COLUMN IDAtracacao INT;
-ALTER TABLE Clean_Paralisacao ALTER COLUMN IDTemposDescontos INT;
-ALTER TABLE Clean_Carga ALTER COLUMN IDAtracacao INT;
-ALTER TABLE Clean_Carga ALTER COLUMN IDCarga INT;
+ALTER TABLE Clean_ShipVisits ALTER COLUMN VisitID INT;
+ALTER TABLE Clean_VisitTimes ALTER COLUMN VisitID INT;
+ALTER TABLE Clean_Stoppages ALTER COLUMN VisitID INT;
+ALTER TABLE Clean_Stoppages ALTER COLUMN StoppageID INT;
+ALTER TABLE Clean_Cargo ALTER COLUMN VisitID INT;
+ALTER TABLE Clean_Cargo ALTER COLUMN CargoID INT;
 
 -- Check 1: every cargo row should still find its ship (should be 28358)
 SELECT COUNT(*) AS cargo_rows_matched
-FROM Clean_Carga AS c
-JOIN Clean_Atracacao AS a
-    ON c.IDAtracacao = a.IDAtracacao;
+FROM Clean_Cargo AS c
+JOIN Clean_ShipVisits AS a
+    ON c.VisitID = a.VisitID;
 
 -- Check 2: see the fixed IDs
-SELECT TOP 5 IDCarga, IDAtracacao, CDMercadoria
-FROM Clean_Carga;
+SELECT TOP 5 CargoID, VisitID, GoodsCode
+FROM Clean_Cargo;
+GO
 
 
 -- FINDINGS 2.4.2: IDs and iron ore code fixed
@@ -774,45 +905,46 @@ FROM Clean_Carga;
 
 
 -- Step 1: rewrite the ship dates in a safe format
-UPDATE Clean_Atracacao
-SET DataChegada         = CONVERT(VARCHAR(19), TRY_CONVERT(DATETIME2(0), DataChegada, 103), 120),
-    DataAtracacao       = CONVERT(VARCHAR(19), TRY_CONVERT(DATETIME2(0), DataAtracacao, 103), 120),
-    DataInicioOperacao  = CONVERT(VARCHAR(19), TRY_CONVERT(DATETIME2(0), DataInicioOperacao, 103), 120),
-    DataTerminoOperacao = CONVERT(VARCHAR(19), TRY_CONVERT(DATETIME2(0), DataTerminoOperacao, 103), 120),
-    DataDesatracacao    = CONVERT(VARCHAR(19), TRY_CONVERT(DATETIME2(0), DataDesatracacao, 103), 120);
+UPDATE Clean_ShipVisits
+SET ArrivedAt         = CONVERT(VARCHAR(19), TRY_CONVERT(DATETIME2(0), ArrivedAt, 103), 120),
+    ParkedAt       = CONVERT(VARCHAR(19), TRY_CONVERT(DATETIME2(0), ParkedAt, 103), 120),
+    LoadingStarted  = CONVERT(VARCHAR(19), TRY_CONVERT(DATETIME2(0), LoadingStarted, 103), 120),
+    LoadingEnded = CONVERT(VARCHAR(19), TRY_CONVERT(DATETIME2(0), LoadingEnded, 103), 120),
+    LeftAt    = CONVERT(VARCHAR(19), TRY_CONVERT(DATETIME2(0), LeftAt, 103), 120);
 
 -- Step 2: make them real date columns
-ALTER TABLE Clean_Atracacao ALTER COLUMN DataChegada DATETIME2(0);
-ALTER TABLE Clean_Atracacao ALTER COLUMN DataAtracacao DATETIME2(0);
-ALTER TABLE Clean_Atracacao ALTER COLUMN DataInicioOperacao DATETIME2(0);
-ALTER TABLE Clean_Atracacao ALTER COLUMN DataTerminoOperacao DATETIME2(0);
-ALTER TABLE Clean_Atracacao ALTER COLUMN DataDesatracacao DATETIME2(0);
+ALTER TABLE Clean_ShipVisits ALTER COLUMN ArrivedAt DATETIME2(0);
+ALTER TABLE Clean_ShipVisits ALTER COLUMN ParkedAt DATETIME2(0);
+ALTER TABLE Clean_ShipVisits ALTER COLUMN LoadingStarted DATETIME2(0);
+ALTER TABLE Clean_ShipVisits ALTER COLUMN LoadingEnded DATETIME2(0);
+ALTER TABLE Clean_ShipVisits ALTER COLUMN LeftAt DATETIME2(0);
 
 -- Stoppage dates are already year-month-day, so they can change straight away
-ALTER TABLE Clean_Paralisacao ALTER COLUMN DTInicio DATETIME2(0);
-ALTER TABLE Clean_Paralisacao ALTER COLUMN DTTermino DATETIME2(0);
+ALTER TABLE Clean_Stoppages ALTER COLUMN StoppedAt DATETIME2(0);
+ALTER TABLE Clean_Stoppages ALTER COLUMN RestartedAt DATETIME2(0);
 
 -- Step 3: make the weight a real number (FLOAT first, then 3 decimal places)
-ALTER TABLE Clean_Carga ALTER COLUMN VLPesoCargaBruta FLOAT;
-ALTER TABLE Clean_Carga ALTER COLUMN VLPesoCargaBruta DECIMAL(18,3);
+ALTER TABLE Clean_Cargo ALTER COLUMN WeightTonnes FLOAT;
+ALTER TABLE Clean_Cargo ALTER COLUMN WeightTonnes DECIMAL(18,3);
 GO   -- finish everything above before reading what's below
 
 -- Check 1: did we lose any dates? (should be 0)
 SELECT COUNT(*) AS lost_dates
-FROM Clean_Atracacao
-WHERE DataChegada IS NULL
-OR DataAtracacao IS NULL
-OR DataInicioOperacao IS NULL
-OR DataTerminoOperacao IS NULL
-OR DataDesatracacao IS NULL;
+FROM Clean_ShipVisits
+WHERE ArrivedAt IS NULL
+OR ParkedAt IS NULL
+OR LoadingStarted IS NULL
+OR LoadingEnded IS NULL
+OR LeftAt IS NULL;
 
 -- Check 2: do the tonnes still match? (should be about 1944208683.03)
-SELECT SUM(VLPesoCargaBruta) AS total_tonnes
-FROM Clean_Carga;
+SELECT SUM(WeightTonnes) AS total_tonnes
+FROM Clean_Cargo;
 
 -- Check 3: see the real dates
-SELECT TOP 5 IDAtracacao, DataChegada, DataAtracacao, DataDesatracacao
-FROM Clean_Atracacao;
+SELECT TOP 5 VisitID, ArrivedAt, ParkedAt, LeftAt
+FROM Clean_ShipVisits;
+GO
 
 -- FINDINGS 2.4.4: dates and weights are now real dates and numbers
 -- 0 dates were lost in the change
@@ -825,20 +957,21 @@ FROM Clean_Atracacao;
 -- WHY: I can only fix the broken words if I can see them all.
 
 -- Every port that handled iron ore
-SELECT CDTUP,              -- port code
-       PortoAtracacao,     -- port name
-       SGUF,               -- state
+SELECT PortCode,              -- port code
+       PortName,     -- port name
+       StateCode,               -- state
        COUNT(*) AS ship_visits
-FROM Clean_Atracacao
-GROUP BY CDTUP, PortoAtracacao, SGUF
+FROM Clean_ShipVisits
+GROUP BY PortCode, PortName, StateCode
 ORDER BY ship_visits DESC;
 
 -- Every reason loading stopped
-SELECT DescricaoTempoDesconto,
+SELECT ReasonPortuguese,
        COUNT(*) AS total_stoppages
-FROM Clean_Paralisacao
-GROUP BY DescricaoTempoDesconto
+FROM Clean_Stoppages
+GROUP BY ReasonPortuguese
 ORDER BY total_stoppages DESC;
+GO
 
 
 -- FINDINGS 2.5.1: the port names and stoppage reasons have broken Portuguese letters
@@ -856,45 +989,46 @@ ORDER BY total_stoppages DESC;
 -- HOW: NCHAR(173) is an invisible character. The broken í contains it, so I have to use its number.
 
 -- Port names and loading spot names
-UPDATE Clean_Atracacao
-SET PortoAtracacao =
+UPDATE Clean_ShipVisits
+SET PortName =
         REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(
-            PortoAtracacao COLLATE Latin1_General_BIN2,
+            PortName COLLATE Latin1_General_BIN2,
             N'Ã£', N'ã'), N'Ã§', N'ç'), N'Ã³', N'ó'), N'Ã¡', N'á'), N'Ã©', N'é'), N'Ãª', N'ê'),
             N'Ãµ', N'õ'), N'Ã¢', N'â'), N'Ãº', N'ú'), N'Ã´', N'ô'), N'Ã' + NCHAR(173), N'í'),
-    Berco =
+    BerthName =
         REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(
-            Berco COLLATE Latin1_General_BIN2,
+            BerthName COLLATE Latin1_General_BIN2,
             N'Ã£', N'ã'), N'Ã§', N'ç'), N'Ã³', N'ó'), N'Ã¡', N'á'), N'Ã©', N'é'), N'Ãª', N'ê'),
             N'Ãµ', N'õ'), N'Ã¢', N'â'), N'Ãº', N'ú'), N'Ã´', N'ô'), N'Ã' + NCHAR(173), N'í');
 
 -- Stoppage reasons
-UPDATE Clean_Paralisacao
-SET DescricaoTempoDesconto =
+UPDATE Clean_Stoppages
+SET ReasonPortuguese =
         REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(
-            DescricaoTempoDesconto COLLATE Latin1_General_BIN2,
+            ReasonPortuguese COLLATE Latin1_General_BIN2,
             N'Ã£', N'ã'), N'Ã§', N'ç'), N'Ã³', N'ó'), N'Ã¡', N'á'), N'Ã©', N'é'), N'Ãª', N'ê'),
             N'Ãµ', N'õ'), N'Ã¢', N'â'), N'Ãº', N'ú'), N'Ã´', N'ô'), N'Ã' + NCHAR(173), N'í');
 
 -- Check 1: anything still broken? (we want no rows)
-SELECT DISTINCT PortoAtracacao AS still_broken
-FROM Clean_Atracacao
-WHERE PortoAtracacao COLLATE Latin1_General_BIN2 LIKE N'%Ã%'
+SELECT DISTINCT PortName AS still_broken
+FROM Clean_ShipVisits
+WHERE PortName COLLATE Latin1_General_BIN2 LIKE N'%Ã%'
 UNION
-SELECT DISTINCT Berco
-FROM Clean_Atracacao
-WHERE Berco COLLATE Latin1_General_BIN2 LIKE N'%Ã%'
+SELECT DISTINCT BerthName
+FROM Clean_ShipVisits
+WHERE BerthName COLLATE Latin1_General_BIN2 LIKE N'%Ã%'
 UNION
-SELECT DISTINCT DescricaoTempoDesconto
-FROM Clean_Paralisacao
-WHERE DescricaoTempoDesconto COLLATE Latin1_General_BIN2 LIKE N'%Ã%';
+SELECT DISTINCT ReasonPortuguese
+FROM Clean_Stoppages
+WHERE ReasonPortuguese COLLATE Latin1_General_BIN2 LIKE N'%Ã%';
 
 -- Check 2: see the fixed reasons
-SELECT DescricaoTempoDesconto,
+SELECT ReasonPortuguese,
        COUNT(*) AS total_stoppages
-FROM Clean_Paralisacao
-GROUP BY DescricaoTempoDesconto
+FROM Clean_Stoppages
+GROUP BY ReasonPortuguese
 ORDER BY total_stoppages DESC;
+GO
 
 
 -- FINDINGS 2.5.2: the Portuguese letters are fixed
@@ -907,19 +1041,20 @@ ORDER BY total_stoppages DESC;
 -- HOW: LEN ignores spaces at the end, so I use DATALENGTH, which counts everything. TRIM removes spaces from both ends.
 
 -- How many names have stray spaces?
-SELECT SUM(CASE WHEN DATALENGTH(PortoAtracacao) <> DATALENGTH(TRIM(PortoAtracacao)) THEN 1 ELSE 0 END) AS ports_with_spaces,
-       SUM(CASE WHEN DATALENGTH(Berco) <> DATALENGTH(TRIM(Berco)) THEN 1 ELSE 0 END) AS berths_with_spaces
-FROM Clean_Atracacao;
+SELECT SUM(CASE WHEN DATALENGTH(PortName) <> DATALENGTH(TRIM(PortName)) THEN 1 ELSE 0 END) AS ports_with_spaces,
+       SUM(CASE WHEN DATALENGTH(BerthName) <> DATALENGTH(TRIM(BerthName)) THEN 1 ELSE 0 END) AS berths_with_spaces
+FROM Clean_ShipVisits;
 
 -- Remove them
-UPDATE Clean_Atracacao
-SET PortoAtracacao = TRIM(PortoAtracacao),
-    Berco = TRIM(Berco);
+UPDATE Clean_ShipVisits
+SET PortName = TRIM(PortName),
+    BerthName = TRIM(BerthName);
 
 -- Check again (both should be 0)
-SELECT SUM(CASE WHEN DATALENGTH(PortoAtracacao) <> DATALENGTH(TRIM(PortoAtracacao)) THEN 1 ELSE 0 END) AS ports_with_spaces,
-       SUM(CASE WHEN DATALENGTH(Berco) <> DATALENGTH(TRIM(Berco)) THEN 1 ELSE 0 END) AS berths_with_spaces
-FROM Clean_Atracacao;
+SELECT SUM(CASE WHEN DATALENGTH(PortName) <> DATALENGTH(TRIM(PortName)) THEN 1 ELSE 0 END) AS ports_with_spaces,
+       SUM(CASE WHEN DATALENGTH(BerthName) <> DATALENGTH(TRIM(BerthName)) THEN 1 ELSE 0 END) AS berths_with_spaces
+FROM Clean_ShipVisits;
+GO
 
 -- FINDINGS 2.5.3: no stray spaces in the port or loading spot names
 -- 0 port names and 0 loading spot names had extra spaces, before and after TRIM
@@ -929,51 +1064,52 @@ FROM Clean_Atracacao;
 -- 2.5.4 Fix the last 4 names and turn the stoppage reasons into English
 -- WHAT: fixes BERÇO, then adds a new column with each reason in plain English.
 -- HOW: CASE checks each reason and gives the English version. Anything rare goes into 'Other'.
--- NOTE: run this only once. A second run says the column already exists, which is harmless.
 
 -- Fix the capital Ç (NCHAR(135) is another invisible character)
-UPDATE Clean_Atracacao
-SET Berco = REPLACE(Berco COLLATE Latin1_General_BIN2, N'Ã' + NCHAR(135), N'Ç');
+UPDATE Clean_ShipVisits
+SET BerthName = REPLACE(BerthName COLLATE Latin1_General_BIN2, N'Ã' + NCHAR(135), N'Ç');
 
 -- Add an empty column for the English reason
-ALTER TABLE Clean_Paralisacao ADD ReasonEnglish VARCHAR(50);
+IF COL_LENGTH('Clean_Stoppages', 'ReasonEnglish') IS NULL
+ALTER TABLE Clean_Stoppages ADD ReasonEnglish VARCHAR(50);
 GO   -- the new column must exist before we can fill it
 
 -- Fill it in
-UPDATE Clean_Paralisacao
+UPDATE Clean_Stoppages
 SET ReasonEnglish =
     CASE
-        WHEN DescricaoTempoDesconto LIKE N'Chuva%' THEN 'Rain or bad weather'
-        WHEN DescricaoTempoDesconto LIKE N'Manobra%' THEN 'Moving the ship'
-        WHEN DescricaoTempoDesconto LIKE N'Arquea%' THEN 'Measuring the load'
-        WHEN DescricaoTempoDesconto LIKE N'Problema operacional da embarca%' THEN 'Problem with the ship'
-        WHEN DescricaoTempoDesconto LIKE N'Troca de turno%' THEN 'Shift change'
-        WHEN DescricaoTempoDesconto LIKE N'Mudan%por%' THEN 'Changing cargo hold'
-        WHEN DescricaoTempoDesconto LIKE N'Quebra de equipamento%' THEN 'Equipment breakdown'
-        WHEN DescricaoTempoDesconto LIKE N'Sem opera%'
-         AND DescricaoTempoDesconto LIKE N'%do operador%' THEN 'Operator chose to stop'
-        WHEN DescricaoTempoDesconto LIKE N'Falta de energia%' THEN 'Power cut'
-        WHEN DescricaoTempoDesconto LIKE N'Aguardando transporte rodovi%' THEN 'Waiting for trucks'
-        WHEN DescricaoTempoDesconto LIKE N'Aguardando carga%' THEN 'Waiting for cargo'
-        WHEN DescricaoTempoDesconto LIKE N'Manuten%' THEN 'Maintenance'
-        WHEN DescricaoTempoDesconto LIKE N'Motivo de seguran%' THEN 'Safety'
-        WHEN DescricaoTempoDesconto LIKE N'Limpeza%' THEN 'Cleaning'
+        WHEN ReasonPortuguese LIKE N'Chuva%' THEN 'Rain or bad weather'
+        WHEN ReasonPortuguese LIKE N'Manobra%' THEN 'Moving the ship'
+        WHEN ReasonPortuguese LIKE N'Arquea%' THEN 'Measuring the load'
+        WHEN ReasonPortuguese LIKE N'Problema operacional da embarca%' THEN 'Problem with the ship'
+        WHEN ReasonPortuguese LIKE N'Troca de turno%' THEN 'Shift change'
+        WHEN ReasonPortuguese LIKE N'Mudan%por%' THEN 'Changing cargo hold'
+        WHEN ReasonPortuguese LIKE N'Quebra de equipamento%' THEN 'Equipment breakdown'
+        WHEN ReasonPortuguese LIKE N'Sem opera%'
+         AND ReasonPortuguese LIKE N'%do operador%' THEN 'Operator chose to stop'
+        WHEN ReasonPortuguese LIKE N'Falta de energia%' THEN 'Power cut'
+        WHEN ReasonPortuguese LIKE N'Aguardando transporte rodovi%' THEN 'Waiting for trucks'
+        WHEN ReasonPortuguese LIKE N'Aguardando carga%' THEN 'Waiting for cargo'
+        WHEN ReasonPortuguese LIKE N'Manuten%' THEN 'Maintenance'
+        WHEN ReasonPortuguese LIKE N'Motivo de seguran%' THEN 'Safety'
+        WHEN ReasonPortuguese LIKE N'Limpeza%' THEN 'Cleaning'
         ELSE 'Other'
     END;
 
 -- Check 1: are the 4 names fixed? (they should say BERÇO)
-SELECT DISTINCT Berco
-FROM Clean_Atracacao
-WHERE Berco LIKE N'%BER%LESTE%'
-OR Berco LIKE N'%BER%OESTE%'
-OR Berco LIKE N'TMUT%';
+SELECT DISTINCT BerthName
+FROM Clean_ShipVisits
+WHERE BerthName LIKE N'%BER%LESTE%'
+OR BerthName LIKE N'%BER%OESTE%'
+OR BerthName LIKE N'TMUT%';
 
 -- Check 2: the reasons in English
 SELECT ReasonEnglish,
        COUNT(*) AS total_stoppages
-FROM Clean_Paralisacao
+FROM Clean_Stoppages
 GROUP BY ReasonEnglish
 ORDER BY total_stoppages DESC;
+GO
 
 -- FINDINGS 2.5.4: stoppage reasons are now in English
 -- Rain or bad weather is number 1: 3,952 of 9,559 stoppages (41%)
@@ -987,28 +1123,29 @@ ORDER BY total_stoppages DESC;
 -- ALSO: counts very long waits, because some could be typing mistakes.
 
 -- Dates in the wrong order (we want 0 everywhere)
-SELECT SUM(CASE WHEN DataAtracacao < DataChegada THEN 1 ELSE 0 END) AS parked_before_arriving,
-       SUM(CASE WHEN DataInicioOperacao < DataAtracacao THEN 1 ELSE 0 END) AS started_before_parking,
-       SUM(CASE WHEN DataTerminoOperacao < DataInicioOperacao THEN 1 ELSE 0 END) AS finished_before_starting,
-       SUM(CASE WHEN DataDesatracacao < DataTerminoOperacao THEN 1 ELSE 0 END) AS left_before_finishing
-FROM Clean_Atracacao;
+SELECT SUM(CASE WHEN ParkedAt < ArrivedAt THEN 1 ELSE 0 END) AS parked_before_arriving,
+       SUM(CASE WHEN LoadingStarted < ParkedAt THEN 1 ELSE 0 END) AS started_before_parking,
+       SUM(CASE WHEN LoadingEnded < LoadingStarted THEN 1 ELSE 0 END) AS finished_before_starting,
+       SUM(CASE WHEN LeftAt < LoadingEnded THEN 1 ELSE 0 END) AS left_before_finishing
+FROM Clean_ShipVisits;
 
 -- Very long waits
-SELECT MAX(DATEDIFF(HOUR, DataChegada, DataAtracacao) / 24.0) AS longest_wait_days,
-       SUM(CASE WHEN DATEDIFF(HOUR, DataChegada, DataAtracacao) / 24.0 > 30 THEN 1 ELSE 0 END) AS over_30_days,
-       SUM(CASE WHEN DATEDIFF(HOUR, DataChegada, DataAtracacao) / 24.0 > 60 THEN 1 ELSE 0 END) AS over_60_days,
-       SUM(CASE WHEN DATEDIFF(HOUR, DataChegada, DataAtracacao) / 24.0 > 365 THEN 1 ELSE 0 END) AS over_1_year
-FROM Clean_Atracacao;
+SELECT MAX(DATEDIFF(HOUR, ArrivedAt, ParkedAt) / 24.0) AS longest_wait_days,
+       SUM(CASE WHEN DATEDIFF(HOUR, ArrivedAt, ParkedAt) / 24.0 > 30 THEN 1 ELSE 0 END) AS over_30_days,
+       SUM(CASE WHEN DATEDIFF(HOUR, ArrivedAt, ParkedAt) / 24.0 > 60 THEN 1 ELSE 0 END) AS over_60_days,
+       SUM(CASE WHEN DATEDIFF(HOUR, ArrivedAt, ParkedAt) / 24.0 > 365 THEN 1 ELSE 0 END) AS over_1_year
+FROM Clean_ShipVisits;
 
 -- The 10 longest waits
 SELECT TOP 10
-       IDAtracacao,
-       PortoAtracacao,
-       DataChegada,
-       DataAtracacao,
-       DATEDIFF(HOUR, DataChegada, DataAtracacao) / 24.0 AS wait_days   -- 24.0 keeps the decimals
-FROM Clean_Atracacao
+       VisitID,
+       PortName,
+       ArrivedAt,
+       ParkedAt,
+       DATEDIFF(HOUR, ArrivedAt, ParkedAt) / 24.0 AS wait_days   -- 24.0 keeps the decimals
+FROM Clean_ShipVisits
 ORDER BY wait_days DESC;
+GO
 
 
 -- FINDINGS 2.6: the date order is perfect, but 4 waits can't be right
@@ -1025,30 +1162,31 @@ ORDER BY wait_days DESC;
 -- 2.6.2 Mark the 4 impossible waits
 -- WHAT: adds a column called WaitLooksWrong. 1 means don't trust this wait, 0 means it's fine.
 -- WHY: the ship and its tonnes are still real, so we keep the row and only leave out its wait.
--- NOTE: run this only once, because it adds a column.
 
 -- Add the new column
-ALTER TABLE Clean_Atracacao ADD WaitLooksWrong INT;
+IF COL_LENGTH('Clean_ShipVisits', 'WaitLooksWrong') IS NULL
+ALTER TABLE Clean_ShipVisits ADD WaitLooksWrong INT;
 GO   -- the new column must exist before we can fill it
 
 -- Fill it in
-UPDATE Clean_Atracacao
+UPDATE Clean_ShipVisits
 SET WaitLooksWrong =
     CASE
-        WHEN DATEDIFF(HOUR, DataChegada, DataAtracacao) / 24.0 > 365 THEN 1
+        WHEN DATEDIFF(HOUR, ArrivedAt, ParkedAt) / 24.0 > 365 THEN 1
         ELSE 0
     END;
 
 -- Check 1: we want 4 rows marked 1, and 21,386 marked 0
 SELECT WaitLooksWrong,
        COUNT(*) AS total_visits
-FROM Clean_Atracacao
+FROM Clean_ShipVisits
 GROUP BY WaitLooksWrong;
 
 -- Check 2: how much did 4 bad rows change the average wait?
-SELECT AVG(DATEDIFF(HOUR, DataChegada, DataAtracacao) / 24.0) AS avg_days_with_bad_rows,
-       AVG(CASE WHEN WaitLooksWrong = 0 THEN DATEDIFF(HOUR, DataChegada, DataAtracacao) / 24.0 END) AS avg_days_without
-FROM Clean_Atracacao;
+SELECT AVG(DATEDIFF(HOUR, ArrivedAt, ParkedAt) / 24.0) AS avg_days_with_bad_rows,
+       AVG(CASE WHEN WaitLooksWrong = 0 THEN DATEDIFF(HOUR, ArrivedAt, ParkedAt) / 24.0 END) AS avg_days_without
+FROM Clean_ShipVisits;
+GO
 
 -- FINDINGS 2.6.2: 4 impossible waits are now marked
 -- 4 visits marked as wrong, 21,386 are fine, and no rows were deleted
@@ -1065,28 +1203,29 @@ FROM Clean_Atracacao;
 -- NOTE: this only looks. It doesn't change anything.
 
 -- Loading times
-SELECT MIN(DATEDIFF(MINUTE, DataInicioOperacao, DataTerminoOperacao) / 60.0) AS shortest_hours,
-       AVG(DATEDIFF(MINUTE, DataInicioOperacao, DataTerminoOperacao) / 60.0) AS average_hours,
-       MAX(DATEDIFF(MINUTE, DataInicioOperacao, DataTerminoOperacao) / 60.0) AS longest_hours,
-       SUM(CASE WHEN DATEDIFF(MINUTE, DataInicioOperacao, DataTerminoOperacao) < 60 THEN 1 ELSE 0 END) AS under_1_hour,
-       SUM(CASE WHEN DATEDIFF(MINUTE, DataInicioOperacao, DataTerminoOperacao) / 60.0 > 240 THEN 1 ELSE 0 END) AS over_10_days
-FROM Clean_Atracacao;
+SELECT MIN(DATEDIFF(MINUTE, LoadingStarted, LoadingEnded) / 60.0) AS shortest_hours,
+       AVG(DATEDIFF(MINUTE, LoadingStarted, LoadingEnded) / 60.0) AS average_hours,
+       MAX(DATEDIFF(MINUTE, LoadingStarted, LoadingEnded) / 60.0) AS longest_hours,
+       SUM(CASE WHEN DATEDIFF(MINUTE, LoadingStarted, LoadingEnded) < 60 THEN 1 ELSE 0 END) AS under_1_hour,
+       SUM(CASE WHEN DATEDIFF(MINUTE, LoadingStarted, LoadingEnded) / 60.0 > 240 THEN 1 ELSE 0 END) AS over_10_days
+FROM Clean_ShipVisits;
 
 -- Tonnes on each cargo row
-SELECT MIN(VLPesoCargaBruta) AS smallest_tonnes,
-       MAX(VLPesoCargaBruta) AS biggest_tonnes,
-       SUM(CASE WHEN VLPesoCargaBruta <= 0 THEN 1 ELSE 0 END) AS zero_or_less
-FROM Clean_Carga;
+SELECT MIN(WeightTonnes) AS smallest_tonnes,
+       MAX(WeightTonnes) AS biggest_tonnes,
+       SUM(CASE WHEN WeightTonnes <= 0 THEN 1 ELSE 0 END) AS zero_or_less
+FROM Clean_Cargo;
 
 -- The 10 longest loading times
 SELECT TOP 10
-       IDAtracacao,
-       PortoAtracacao,
-       DataInicioOperacao,
-       DataTerminoOperacao,
-       DATEDIFF(MINUTE, DataInicioOperacao, DataTerminoOperacao) / 60.0 AS loading_hours
-FROM Clean_Atracacao
+       VisitID,
+       PortName,
+       LoadingStarted,
+       LoadingEnded,
+       DATEDIFF(MINUTE, LoadingStarted, LoadingEnded) / 60.0 AS loading_hours
+FROM Clean_ShipVisits
 ORDER BY loading_hours DESC;
+GO
 
 
 -- FINDINGS 2.6.3: tonnes look fine, but some loading times look too short
@@ -1106,22 +1245,23 @@ ORDER BY loading_hours DESC;
 WITH ShipTonnes AS
 (
     -- one row per ship visit, with its total tonnes
-    SELECT IDAtracacao,
-           SUM(VLPesoCargaBruta) AS total_tonnes
-    FROM Clean_Carga
-    GROUP BY IDAtracacao
+    SELECT VisitID,
+           SUM(WeightTonnes) AS total_tonnes
+    FROM Clean_Cargo
+    GROUP BY VisitID
 )
-SELECT a.PortoAtracacao,
+SELECT a.PortName,
        COUNT(*) AS fast_visits,
        AVG(t.total_tonnes) AS average_tonnes,
        MAX(t.total_tonnes) AS biggest_tonnes,
        SUM(CASE WHEN t.total_tonnes > 20000 THEN 1 ELSE 0 END) AS over_20000_tonnes
-FROM Clean_Atracacao AS a
+FROM Clean_ShipVisits AS a
 JOIN ShipTonnes AS t
-    ON a.IDAtracacao = t.IDAtracacao
-WHERE DATEDIFF(MINUTE, a.DataInicioOperacao, a.DataTerminoOperacao) < 60
-GROUP BY a.PortoAtracacao
+    ON a.VisitID = t.VisitID
+WHERE DATEDIFF(MINUTE, a.LoadingStarted, a.LoadingEnded) < 60
+GROUP BY a.PortName
 ORDER BY fast_visits DESC;
+GO
 
 
 -- FINDINGS 2.6.4: the fast loading is almost all small river loads
@@ -1136,45 +1276,46 @@ ORDER BY fast_visits DESC;
 -- WHAT: adds a column called LoadingLooksWrong. 1 means don't trust the loading time, 0 means it's fine.
 -- HOW: if a ship loaded more than 20,000 tonnes per hour, mark it as 1.
 -- WHY 20,000: it's my own limit, set above what I'd expect even a very fast port to manage.
--- NOTE: run this only once, because it adds a column.
 
 -- Add the new column
-ALTER TABLE Clean_Atracacao ADD LoadingLooksWrong INT;
+IF COL_LENGTH('Clean_ShipVisits', 'LoadingLooksWrong') IS NULL
+ALTER TABLE Clean_ShipVisits ADD LoadingLooksWrong INT;
 GO   -- the new column must exist before we can fill it
 
 -- Fill it in
 WITH ShipTonnes AS
 (
     -- one row per ship visit, with its total tonnes
-    SELECT IDAtracacao,
-           SUM(VLPesoCargaBruta) AS total_tonnes
-    FROM Clean_Carga
-    GROUP BY IDAtracacao
+    SELECT VisitID,
+           SUM(WeightTonnes) AS total_tonnes
+    FROM Clean_Cargo
+    GROUP BY VisitID
 )
 UPDATE a
 SET a.LoadingLooksWrong =
     CASE
         -- tonnes loaded is more than 20,000 x the hours it took
-        WHEN t.total_tonnes > 20000 * (DATEDIFF(MINUTE, a.DataInicioOperacao, a.DataTerminoOperacao) / 60.0) THEN 1
+        WHEN t.total_tonnes > 20000 * (DATEDIFF(MINUTE, a.LoadingStarted, a.LoadingEnded) / 60.0) THEN 1
         ELSE 0
     END
-FROM Clean_Atracacao AS a
+FROM Clean_ShipVisits AS a
 JOIN ShipTonnes AS t
-    ON a.IDAtracacao = t.IDAtracacao;
+    ON a.VisitID = t.VisitID;
 
 -- Check 1: how many are marked? (there should be no NULL row)
 SELECT LoadingLooksWrong,
        COUNT(*) AS total_visits
-FROM Clean_Atracacao
+FROM Clean_ShipVisits
 GROUP BY LoadingLooksWrong;
 
 -- Check 2: which ports are they from?
-SELECT PortoAtracacao,
+SELECT PortName,
        COUNT(*) AS marked_visits
-FROM Clean_Atracacao
+FROM Clean_ShipVisits
 WHERE LoadingLooksWrong = 1
-GROUP BY PortoAtracacao
+GROUP BY PortName
 ORDER BY marked_visits DESC;
+GO
 
 
 -- FINDINGS 2.6.5: 10 impossible loading speeds are now marked
@@ -1194,44 +1335,45 @@ ORDER BY marked_visits DESC;
 
 SELECT 'Cargo with no ship visit' AS what_we_checked,
        COUNT(*) AS problems
-FROM Clean_Carga AS c
-LEFT JOIN Clean_Atracacao AS a
-    ON c.IDAtracacao = a.IDAtracacao
-WHERE a.IDAtracacao IS NULL
+FROM Clean_Cargo AS c
+LEFT JOIN Clean_ShipVisits AS a
+    ON c.VisitID = a.VisitID
+WHERE a.VisitID IS NULL
 
 UNION ALL
 
 SELECT 'Ship visits with no cargo',
        COUNT(*)
-FROM Clean_Atracacao AS a
-LEFT JOIN Clean_Carga AS c
-    ON a.IDAtracacao = c.IDAtracacao
-WHERE c.IDAtracacao IS NULL
+FROM Clean_ShipVisits AS a
+LEFT JOIN Clean_Cargo AS c
+    ON a.VisitID = c.VisitID
+WHERE c.VisitID IS NULL
 
 UNION ALL
 
 SELECT 'Times with no ship visit',
        COUNT(*)
-FROM Clean_TemposAtracacao AS t
-LEFT JOIN Clean_Atracacao AS a
-    ON t.IDAtracacao = a.IDAtracacao
-WHERE a.IDAtracacao IS NULL
+FROM Clean_VisitTimes AS t
+LEFT JOIN Clean_ShipVisits AS a
+    ON t.VisitID = a.VisitID
+WHERE a.VisitID IS NULL
 
 UNION ALL
 
 SELECT 'Stoppages with no ship visit',
        COUNT(*)
-FROM Clean_Paralisacao AS p
-LEFT JOIN Clean_Atracacao AS a
-    ON p.IDAtracacao = a.IDAtracacao
-WHERE a.IDAtracacao IS NULL
+FROM Clean_Stoppages AS p
+LEFT JOIN Clean_ShipVisits AS a
+    ON p.VisitID = a.VisitID
+WHERE a.VisitID IS NULL
 
 UNION ALL
 
 -- all rows minus different IDs = how many visits are repeated
 SELECT 'Repeated ship visits',
-       COUNT(*) - COUNT(DISTINCT IDAtracacao)
-FROM Clean_Atracacao;
+       COUNT(*) - COUNT(DISTINCT VisitID)
+FROM Clean_ShipVisits;
+GO
 
 -- FINDINGS 2.7: all the clean tables still link together
 -- Every cargo row, time row and stoppage belongs to a ship visit
@@ -1251,31 +1393,32 @@ FROM Check_StartingTotals;
 -- After: the clean tables now
 SELECT 'Clean cargo rows' AS what_we_counted,
        CAST(COUNT(*) AS DECIMAL(18,2)) AS total   -- CAST so rows and tonnes can share one column
-FROM Clean_Carga
+FROM Clean_Cargo
 
 UNION ALL
 
 SELECT 'Clean iron ore tonnes',
-       CAST(SUM(VLPesoCargaBruta) AS DECIMAL(18,2))
-FROM Clean_Carga
+       CAST(SUM(WeightTonnes) AS DECIMAL(18,2))
+FROM Clean_Cargo
 
 UNION ALL
 
 SELECT 'Clean ship visits',
        COUNT(*)
-FROM Clean_Atracacao
+FROM Clean_ShipVisits
 
 UNION ALL
 
 SELECT 'Clean times',
        COUNT(*)
-FROM Clean_TemposAtracacao
+FROM Clean_VisitTimes
 
 UNION ALL
 
 SELECT 'Clean stoppages',
        COUNT(*)
-FROM Clean_Paralisacao;
+FROM Clean_Stoppages;
+GO
 
 
 -- FINDINGS 2.8: cleaning is finished and nothing was lost
@@ -1304,39 +1447,40 @@ FROM Clean_Paralisacao;
 WITH ShipTonnes AS
 (
     -- one row per ship visit, with its total tonnes
-    SELECT IDAtracacao,
-           SUM(VLPesoCargaBruta) AS total_tonnes
-    FROM Clean_Carga
-    GROUP BY IDAtracacao
+    SELECT VisitID,
+           SUM(WeightTonnes) AS total_tonnes
+    FROM Clean_Cargo
+    GROUP BY VisitID
 )
 
 -- Before any join
 SELECT '1. Ships only, no join' AS which_way,
        COUNT(*) AS total_rows,
-       AVG(CASE WHEN WaitLooksWrong = 0 THEN DATEDIFF(HOUR, DataChegada, DataAtracacao) / 24.0 END) AS average_wait_days
-FROM Clean_Atracacao
+       AVG(CASE WHEN WaitLooksWrong = 0 THEN DATEDIFF(HOUR, ArrivedAt, ParkedAt) / 24.0 END) AS average_wait_days
+FROM Clean_ShipVisits
 
 UNION ALL
 
 -- The wrong way: join straight to the cargo rows
 SELECT '2. Wrong way, joined to every cargo row',
        COUNT(*),
-       AVG(CASE WHEN a.WaitLooksWrong = 0 THEN DATEDIFF(HOUR, a.DataChegada, a.DataAtracacao) / 24.0 END)
-FROM Clean_Atracacao AS a
-JOIN Clean_Carga AS c
-    ON a.IDAtracacao = c.IDAtracacao
+       AVG(CASE WHEN a.WaitLooksWrong = 0 THEN DATEDIFF(HOUR, a.ArrivedAt, a.ParkedAt) / 24.0 END)
+FROM Clean_ShipVisits AS a
+JOIN Clean_Cargo AS c
+    ON a.VisitID = c.VisitID
 
 UNION ALL
 
 -- The right way: join to one total per ship
 SELECT '3. Right way, cargo added up first',
        COUNT(*),
-       AVG(CASE WHEN a.WaitLooksWrong = 0 THEN DATEDIFF(HOUR, a.DataChegada, a.DataAtracacao) / 24.0 END)
-FROM Clean_Atracacao AS a
+       AVG(CASE WHEN a.WaitLooksWrong = 0 THEN DATEDIFF(HOUR, a.ArrivedAt, a.ParkedAt) / 24.0 END)
+FROM Clean_ShipVisits AS a
 JOIN ShipTonnes AS t
-    ON a.IDAtracacao = t.IDAtracacao
+    ON a.VisitID = t.VisitID
 
 ORDER BY which_way;
+GO
 
 
 -- FINDINGS 3.1: joining the wrong way gives a wrong answer without any error
@@ -1351,23 +1495,24 @@ ORDER BY which_way;
 -- WHAT: splits the iron ore by direction, type of trip, and whether it counts in the official totals.
 -- WHY: our question is about export ships, so river barges and ships unloading shouldn't be in it.
 -- THE WORDS:
---     Sentido: Embarcados = loaded onto the ship, Desembarcados = unloaded
---     TipoNavegacao: Longo Curso = overseas trip, Cabotagem = along the coast, Interior = river
---     FlagMCOperacaoCarga: 1.0 = counts in the official cargo totals, 0.0 = doesn't
+--     Direction: Embarcados = loaded onto the ship, Desembarcados = unloaded
+--     TripType: Longo Curso = overseas trip, Cabotagem = along the coast, Interior = river
+--     RealCargoFlag: 1.0 = counts in the official cargo totals, 0.0 = doesn't
 -- LOOK FOR: one line with most of the tonnes: Embarcados + Longo Curso + 1.0
 -- NOTE: don't add up the ship_visits column, because one ship can be on more than one line.
 
-SELECT Sentido,
-       TipoNavegacao,
-       FlagMCOperacaoCarga,
+SELECT Direction,
+       TripType,
+       RealCargoFlag,
        COUNT(*) AS cargo_rows,
-       COUNT(DISTINCT IDAtracacao) AS ship_visits,
-       SUM(VLPesoCargaBruta) AS total_tonnes
-FROM Clean_Carga
-GROUP BY Sentido,
-         TipoNavegacao,
-         FlagMCOperacaoCarga
+       COUNT(DISTINCT VisitID) AS ship_visits,
+       SUM(WeightTonnes) AS total_tonnes
+FROM Clean_Cargo
+GROUP BY Direction,
+         TripType,
+         RealCargoFlag
 ORDER BY total_tonnes DESC;
+GO
 
 
 -- FINDINGS 3.2.1: export ships carry almost all the iron ore
@@ -1392,31 +1537,31 @@ GO
 WITH ExportCargo AS
 (
     -- one row per ship visit, export cargo only
-    SELECT IDAtracacao,
-           SUM(VLPesoCargaBruta) AS total_tonnes
-    FROM Clean_Carga
-    WHERE Sentido = 'Embarcados'
-    AND TipoNavegacao = 'Longo Curso'
-    GROUP BY IDAtracacao
+    SELECT VisitID,
+           SUM(WeightTonnes) AS total_tonnes
+    FROM Clean_Cargo
+    WHERE Direction = 'Embarcados'
+    AND TripType = 'Longo Curso'
+    GROUP BY VisitID
 )
-SELECT a.IDAtracacao AS VisitID,
-       a.CDTUP AS PortCode,
-       a.PortoAtracacao AS PortName,
-       a.SGUF AS StateCode,
-       a.IDBerco AS BerthID,
-       a.Berco AS BerthName,
-       a.DataChegada AS ArrivedAt,
-       a.DataAtracacao AS ParkedAt,
-       a.DataInicioOperacao AS LoadingStarted,
-       a.DataTerminoOperacao AS LoadingEnded,
-       a.DataDesatracacao AS LeftAt,
+SELECT a.VisitID AS VisitID,
+       a.PortCode AS PortCode,
+       a.PortName AS PortName,
+       a.StateCode AS StateCode,
+       a.BerthID AS BerthID,
+       a.BerthName AS BerthName,
+       a.ArrivedAt AS ArrivedAt,
+       a.ParkedAt AS ParkedAt,
+       a.LoadingStarted AS LoadingStarted,
+       a.LoadingEnded AS LoadingEnded,
+       a.LeftAt AS LeftAt,
        a.WaitLooksWrong,
        a.LoadingLooksWrong,
        e.total_tonnes AS TotalTonnes
 INTO Export_Ships          -- saves the result as a new table
-FROM Clean_Atracacao AS a
+FROM Clean_ShipVisits AS a
 JOIN ExportCargo AS e
-    ON a.IDAtracacao = e.IDAtracacao;
+    ON a.VisitID = e.VisitID;
 GO
 
 -- Check: rows and different visits should both be 8,780
@@ -1429,6 +1574,7 @@ FROM Export_Ships;
 SELECT TOP 10 *
 FROM Export_Ships
 ORDER BY ArrivedAt;
+GO
 
 
 -- FINDINGS 3.2.2: the main table is built, but one ship can have more than one row
@@ -1442,21 +1588,21 @@ ORDER BY ArrivedAt;
 -- 3.2.3 Find ships that parked more than once
 -- WHAT: counts how many times each ship parked after arriving once.
 -- HOW: rows with the same ship number, port and arrival time are the same ship on the same trip.
--- THE WORD: NumeroIMO is the ship's own ID number, like a number plate. It stays with the ship for life.
+-- THE WORD: ShipNumber is the ship's own ID number, like a number plate. It stays with the ship for life.
 -- NOTE: this only looks. It doesn't change anything.
 
 -- How many times did ships park on each trip?
 WITH ShipTrips AS
 (
     -- one row for each ship arrival
-    SELECT a.NumeroIMO,
+    SELECT a.ShipNumber,
            e.PortCode,
            e.ArrivedAt,
            COUNT(*) AS times_parked
     FROM Export_Ships AS e
-    JOIN Clean_Atracacao AS a
-        ON e.VisitID = a.IDAtracacao
-    GROUP BY a.NumeroIMO,
+    JOIN Clean_ShipVisits AS a
+        ON e.VisitID = a.VisitID
+    GROUP BY a.ShipNumber,
              e.PortCode,
              e.ArrivedAt
 )
@@ -1470,30 +1616,31 @@ ORDER BY times_parked;
 -- Are any ship numbers missing?
 SELECT COUNT(*) AS missing_ship_numbers
 FROM Export_Ships AS e
-JOIN Clean_Atracacao AS a
-    ON e.VisitID = a.IDAtracacao
-WHERE a.NumeroIMO IS NULL
-OR a.NumeroIMO IN ('', '0', '0.0');
+JOIN Clean_ShipVisits AS a
+    ON e.VisitID = a.VisitID
+WHERE a.ShipNumber IS NULL
+OR a.ShipNumber IN ('', '0', '0.0');
 
 -- Look at some of the ships that parked more than once
 WITH Numbered AS
 (
-    SELECT a.NumeroIMO,
+    SELECT a.ShipNumber,
            e.PortName,
            e.BerthName,
            e.ArrivedAt,
            e.ParkedAt,
            e.LeftAt,
            e.TotalTonnes,
-           COUNT(*) OVER (PARTITION BY a.NumeroIMO, e.PortCode, e.ArrivedAt) AS times_parked
+           COUNT(*) OVER (PARTITION BY a.ShipNumber, e.PortCode, e.ArrivedAt) AS times_parked
     FROM Export_Ships AS e
-    JOIN Clean_Atracacao AS a
-        ON e.VisitID = a.IDAtracacao
+    JOIN Clean_ShipVisits AS a
+        ON e.VisitID = a.VisitID
 )
 SELECT TOP 20 *
 FROM Numbered
 WHERE times_parked > 1
-ORDER BY ArrivedAt, NumeroIMO, ParkedAt;
+ORDER BY ArrivedAt, ShipNumber, ParkedAt;
+GO
 
 -- FINDINGS 3.2.3: 31 ships parked twice on the same trip
 -- 8,718 ships parked once and 31 parked twice, so 8,749 ship arrivals made 8,780 rows
@@ -1507,9 +1654,9 @@ ORDER BY ArrivedAt, NumeroIMO, ParkedAt;
 -- WHAT: adds 3 columns: the ship's number, which parking this is (1st or 2nd), and when this wait really started.
 -- HOW: ROW_NUMBER numbers each ship's parkings in order. LAG gets the time it left the spot before.
 -- HOW: COALESCE uses the first value that isn't empty. No earlier parking means we use the arrival time.
--- NOTE: run this only once, because it adds columns.
 
 -- Add the new columns
+IF COL_LENGTH('Export_Ships', 'ShipNumber') IS NULL
 ALTER TABLE Export_Ships
 ADD ShipNumber VARCHAR(20),
     ParkingNumber INT,
@@ -1518,10 +1665,10 @@ GO   -- the new columns must exist before we can fill them
 
 -- Bring in the ship number, and remove the .0 at the end
 UPDATE e
-SET e.ShipNumber = REPLACE(a.NumeroIMO, '.0', '')
+SET e.ShipNumber = REPLACE(a.ShipNumber, '.0', '')
 FROM Export_Ships AS e
-JOIN Clean_Atracacao AS a
-    ON e.VisitID = a.IDAtracacao;
+JOIN Clean_ShipVisits AS a
+    ON e.VisitID = a.VisitID;
 
 -- Number the parkings and work out when each wait started
 WITH Parkings AS
@@ -1562,6 +1709,7 @@ FROM Export_Ships
 WHERE ShipNumber = '9827865'
 AND ArrivedAt = '2020-11-22 10:38:00'
 ORDER BY ParkingNumber;
+GO
 
 
 -- FINDINGS 3.2.4: second parkings now have their own wait, but 4 overlap
@@ -1602,6 +1750,7 @@ JOIN ProblemShips AS p
     AND e.ArrivedAt = p.ArrivedAt
 ORDER BY e.ShipNumber,
          e.ParkingNumber;
+GO
 
 
 -- FINDINGS 3.2.5: 3 of the 4 ships are real duplicates
@@ -1653,6 +1802,7 @@ GROUP BY ShipNumber,
          PortName,
          ParkedAt
 HAVING COUNT(*) > 1;
+GO
 
 
 -- FINDINGS 3.2.6: the main ship table is now correct
@@ -1670,9 +1820,9 @@ HAVING COUNT(*) > 1;
 -- HOW: DATEDIFF counts the minutes between two dates, then / 60.0 turns them into hours.
 -- WHY MINUTES: DATEDIFF in hours only counts whole hours, so minutes are more accurate.
 -- WHY NULL: if a time was marked as wrong in Phase 2, I leave it empty. AVG skips empty values, so bad times can't affect the average.
--- NOTE: run this only once, because it adds columns.
 
 -- Add the new columns
+IF COL_LENGTH('Export_Ships', 'WaitHours') IS NULL
 ALTER TABLE Export_Ships
 ADD WaitHours DECIMAL(10,2),
     BeforeLoadingHours DECIMAL(10,2),
@@ -1711,6 +1861,7 @@ SELECT AVG(WaitHours) AS avg_waiting,
        AVG(TotalHours) AS avg_total,
        AVG(TonnesPerHour) AS avg_tonnes_per_hour
 FROM Export_Ships;
+GO
 
 
 -- FINDINGS 3.3: ships spend most of their time waiting, not loading
@@ -1731,9 +1882,9 @@ FROM Export_Ships;
 -- THE SEASONS: Brazil is huge, so the rain comes at different times.
 --     North (MA, PA, AP, CE): about January to June
 --     Everywhere else, mostly the southeast (ES, RJ): about October to March
--- NOTE: run this only once, because it adds columns.
 
 -- Add the new columns
+IF COL_LENGTH('Export_Ships', 'ArrivedYear') IS NULL
 ALTER TABLE Export_Ships
 ADD ArrivedYear INT,
     ArrivedQuarter INT,
@@ -1780,6 +1931,7 @@ GROUP BY StateCode,
          Season
 ORDER BY StateCode,
          Season;
+GO
 
 
 -- FINDINGS 3.4: waits are falling, and the wet season hits the north hardest
@@ -1797,9 +1949,9 @@ ORDER BY StateCode,
 -- WHAT: gives each ship a wait group and a load size group.
 -- HOW: CASE checks each line from top to bottom and stops at the first one that's true.
 -- WHY THE NUMBERS: the 1, 2, 3 in front keep the groups in the right order, here and in Power BI.
--- NOTE: run this only once, because it adds columns.
 
 -- Add the new columns
+IF COL_LENGTH('Export_Ships', 'WaitGroup') IS NULL
 ALTER TABLE Export_Ships
 ADD WaitGroup VARCHAR(30),
     LoadSizeGroup VARCHAR(30);
@@ -1851,6 +2003,7 @@ FROM Export_Ships
 WHERE StateCode = 'RJ'
 GROUP BY StateCode,
          Season;
+GO
 
 
 -- FINDINGS 3.5: a small group of ships causes a big share of the waiting
@@ -1871,31 +2024,32 @@ GROUP BY StateCode,
 
 -- Check 1: do the stoppage times make sense?
 SELECT COUNT(*) AS total_stoppages,
-       SUM(CASE WHEN p.DTTermino < p.DTInicio THEN 1 ELSE 0 END) AS ended_before_starting,
-       SUM(CASE WHEN p.DTInicio < e.ParkedAt THEN 1 ELSE 0 END) AS started_before_parking,
-       SUM(CASE WHEN p.DTTermino > e.LeftAt THEN 1 ELSE 0 END) AS ended_after_leaving,
-       AVG(DATEDIFF(MINUTE, p.DTInicio, p.DTTermino) / 60.0) AS average_hours,
-       MAX(DATEDIFF(MINUTE, p.DTInicio, p.DTTermino) / 60.0) AS longest_hours
-FROM Clean_Paralisacao AS p
+       SUM(CASE WHEN p.RestartedAt < p.StoppedAt THEN 1 ELSE 0 END) AS ended_before_starting,
+       SUM(CASE WHEN p.StoppedAt < e.ParkedAt THEN 1 ELSE 0 END) AS started_before_parking,
+       SUM(CASE WHEN p.RestartedAt > e.LeftAt THEN 1 ELSE 0 END) AS ended_after_leaving,
+       AVG(DATEDIFF(MINUTE, p.StoppedAt, p.RestartedAt) / 60.0) AS average_hours,
+       MAX(DATEDIFF(MINUTE, p.StoppedAt, p.RestartedAt) / 60.0) AS longest_hours
+FROM Clean_Stoppages AS p
 JOIN Export_Ships AS e
-    ON p.IDAtracacao = e.VisitID;
+    ON p.VisitID = e.VisitID;
 
 -- Check 2: how many ships have at least one stoppage recorded each year?
 WITH ShipsWithStops AS
 (
     -- one row per ship, so ships don't repeat
-    SELECT DISTINCT IDAtracacao
-    FROM Clean_Paralisacao
+    SELECT DISTINCT VisitID
+    FROM Clean_Stoppages
 )
 SELECT e.LeftYear,
        COUNT(*) AS total_parkings,
-       COUNT(s.IDAtracacao) AS parkings_with_stoppages,
-       COUNT(s.IDAtracacao) * 100.0 / COUNT(*) AS percent_with_stoppages
+       COUNT(s.VisitID) AS parkings_with_stoppages,
+       COUNT(s.VisitID) * 100.0 / COUNT(*) AS percent_with_stoppages
 FROM Export_Ships AS e
 LEFT JOIN ShipsWithStops AS s
-    ON e.VisitID = s.IDAtracacao
+    ON e.VisitID = s.VisitID
 GROUP BY e.LeftYear
 ORDER BY e.LeftYear;
+GO
 
 
 -- FINDINGS 3.5.3: stoppage times are usable, but most ships have none recorded
@@ -1913,9 +2067,9 @@ ORDER BY e.LeftYear;
 -- WHAT: adds 3 columns: how many stoppages, how many hours stopped, and how many of those hours were rain.
 -- HOW: add up the stoppages to one row per ship first, then join. Same rule as the cargo in 3.1.
 -- WHY SKIP 53: they started before the ship parked, so they aren't loading stoppages.
--- NOTE: run this only once, because it adds columns.
 
 -- Add the new columns
+IF COL_LENGTH('Export_Ships', 'StoppageCount') IS NULL
 ALTER TABLE Export_Ships
 ADD StoppageCount INT,
     StoppageHours DECIMAL(10,2),
@@ -1926,17 +2080,17 @@ GO   -- the new columns must exist before we can fill them
 WITH ShipStops AS
 (
     -- one row per ship, only stoppages that started after it parked
-    SELECT p.IDAtracacao,
+    SELECT p.VisitID,
            COUNT(*) AS stoppage_count,
-           SUM(DATEDIFF(MINUTE, p.DTInicio, p.DTTermino) / 60.0) AS stoppage_hours,
+           SUM(DATEDIFF(MINUTE, p.StoppedAt, p.RestartedAt) / 60.0) AS stoppage_hours,
            SUM(CASE WHEN p.ReasonEnglish = 'Rain or bad weather'
-                    THEN DATEDIFF(MINUTE, p.DTInicio, p.DTTermino) / 60.0
+                    THEN DATEDIFF(MINUTE, p.StoppedAt, p.RestartedAt) / 60.0
                     ELSE 0 END) AS rain_hours
-    FROM Clean_Paralisacao AS p
+    FROM Clean_Stoppages AS p
     JOIN Export_Ships AS e
-        ON p.IDAtracacao = e.VisitID
-    WHERE p.DTInicio >= e.ParkedAt
-    GROUP BY p.IDAtracacao
+        ON p.VisitID = e.VisitID
+    WHERE p.StoppedAt >= e.ParkedAt
+    GROUP BY p.VisitID
 )
 UPDATE e
 SET e.StoppageCount = s.stoppage_count,
@@ -1944,7 +2098,7 @@ SET e.StoppageCount = s.stoppage_count,
     e.RainHours = s.rain_hours
 FROM Export_Ships AS e
 JOIN ShipStops AS s
-    ON e.VisitID = s.IDAtracacao;
+    ON e.VisitID = s.VisitID;
 
 -- Check 1: total should be 4,868 (4,921 minus the 53), and no ship should be stopped longer than it was parked
 SELECT SUM(StoppageCount) AS total_stoppages,
@@ -1964,6 +2118,7 @@ SELECT PortName,
 FROM Export_Ships
 GROUP BY PortName
 ORDER BY total_parkings DESC;
+GO
 
 
 -- FINDINGS 3.5.4: each ship now has its stoppages, but it depends on the port
@@ -2029,6 +2184,7 @@ SELECT TOP 8
 FROM Export_Ships
 GROUP BY PortName
 ORDER BY total_parkings DESC;
+GO
 
 
 -- FINDINGS 3.6: the main ship table passed every check
@@ -2075,6 +2231,7 @@ SELECT AVG(WaitHours) / 24 AS average_wait_days,
        AVG(CASE WHEN row_num IN ((total_rows + 1) / 2, (total_rows + 2) / 2) THEN WaitHours END) / 24 AS median_wait_days,
        MAX(WaitHours) / 24 AS longest_wait_days
 FROM Ordered;
+GO
 
 
 -- FINDINGS 4.1: a normal ship waits about 4 days, but a few wait far longer
@@ -2114,6 +2271,7 @@ FROM Ordered
 GROUP BY PortName
 HAVING COUNT(*) >= 100
 ORDER BY percent_of_all_waiting DESC;
+GO
 
 
 -- FINDINGS 4.2.1: half of all the waiting happens at one port
@@ -2146,6 +2304,7 @@ GROUP BY PortName,
 HAVING COUNT(*) >= 50
 ORDER BY PortName,
          percent_time_used DESC;
+GO
 
 
 -- FINDINGS 4.2.2: ships wait for days even though the loading spots aren't always full
@@ -2178,6 +2337,7 @@ GROUP BY PortName,
 HAVING COUNT(*) >= 30
 ORDER BY PortName,
          LoadSizeGroup;
+GO
 
 -- 4.3.2 Which ports load the fastest?
 SELECT PortName,
@@ -2190,6 +2350,7 @@ WHERE LoadingHours IS NOT NULL      -- skip the 8 wrong loading times
 GROUP BY PortName
 HAVING COUNT(*) >= 100
 ORDER BY tonnes_per_hour DESC;
+GO
 
 
 -- FINDINGS 4.3: slow loading and ship size don't explain most of the waiting
@@ -2213,20 +2374,22 @@ ORDER BY tonnes_per_hour DESC;
 SELECT p.ReasonEnglish,
        COUNT(*) AS total_stoppages,
        COUNT(DISTINCT e.PortCode) AS ports_recording_it,
-       SUM(DATEDIFF(MINUTE, p.DTInicio, p.DTTermino) / 60.0) AS total_hours_lost,
-       AVG(DATEDIFF(MINUTE, p.DTInicio, p.DTTermino) / 60.0) AS avg_hours_each
-FROM Clean_Paralisacao AS p
+       SUM(DATEDIFF(MINUTE, p.StoppedAt, p.RestartedAt) / 60.0) AS total_hours_lost,
+       AVG(DATEDIFF(MINUTE, p.StoppedAt, p.RestartedAt) / 60.0) AS avg_hours_each
+FROM Clean_Stoppages AS p
 JOIN Export_Ships AS e
-    ON p.IDAtracacao = e.VisitID
-WHERE p.DTInicio >= e.ParkedAt      -- only stoppages after the ship parked
+    ON p.VisitID = e.VisitID
+WHERE p.StoppedAt >= e.ParkedAt      -- only stoppages after the ship parked
 GROUP BY p.ReasonEnglish
 ORDER BY total_hours_lost DESC;
+GO
 
 -- 4.4.2 Rain at the 3 ports that record it, wet season against dry
 SELECT PortName,
        Season,
        COUNT(*) AS total_parkings,
-       COUNT(RainHours) * 100.0 / COUNT(*) AS percent_with_rain,
+       SUM(CASE WHEN RainHours > 0 THEN 1 ELSE 0 END) * 100.0
+           / COUNT(*) AS percent_with_rain,
        AVG(RainHours) AS avg_rain_hours,           -- only ships that had rain
        AVG(LoadingHours) AS avg_loading_hours,
        AVG(WaitHours) / 24 AS average_wait_days
@@ -2236,6 +2399,7 @@ GROUP BY PortName,
          Season
 ORDER BY PortName,
          Season;
+GO
 
 -- FINDINGS 4.4: a little rain goes with a much bigger queue
 -- Rain cost 5,452 hours, far more than any other recorded reason, but the biggest ports only record rain
@@ -2268,6 +2432,7 @@ AND ArrivedYear >= 2021          -- only a few ships arrived in 2020, so leave t
 GROUP BY ArrivedMonth,
          ArrivedMonthName
 ORDER BY ArrivedMonth;
+GO
 
 
 -- FINDINGS 4.5.1: the longest waits come in the rainy months, not the busy ones
@@ -2298,6 +2463,7 @@ SELECT LeftYear,
 FROM Export_Ships
 GROUP BY LeftYear
 ORDER BY LeftYear;
+GO
 
 -- 4.6 Ships that waited over 14 days: which ports, and when?
 SELECT PortName,
@@ -2310,6 +2476,7 @@ WHERE WaitGroup = '5. Over 14 days'
 GROUP BY PortName
 HAVING COUNT(*) >= 10
 ORDER BY long_waits DESC;
+GO
 
 -- FINDINGS 4.5.2 and 4.6: waits are falling everywhere, but the problem isn't gone
 -- Average wait, 2021 against 2025:
@@ -2371,6 +2538,7 @@ FROM Export_Ships
 WHERE LeftYear = 2025
 
 ORDER BY wait_days DESC;
+GO
 
 
 -- FINDINGS 5.1: waiting cost roughly $178 million in 2025, if the fee is $20,000 a day
@@ -2401,14 +2569,14 @@ ORDER BY wait_days DESC;
 
 WITH AllParkings AS
 (
-    SELECT CDTUP AS PortCode,
-           IDBerco AS BerthID,
-           TRY_CONVERT(DATETIME2(0), DataChegada, 103) AS ArrivedAt,
-           TRY_CONVERT(DATETIME2(0), DataAtracacao, 103) AS ParkedAt,
-           TRY_CONVERT(DATETIME2(0), DataDesatracacao, 103) AS LeftAt
-    FROM Raw_Atracacao
-    WHERE CDTUP IN ('BRMA002', 'BRES001', 'BRIGI', 'BRRJ001')
-    AND IDBerco IN (SELECT BerthID FROM Export_Ships)
+    SELECT PortCode AS PortCode,
+           BerthID AS BerthID,
+           TRY_CONVERT(DATETIME2(0), ArrivedAt, 103) AS ArrivedAt,
+           TRY_CONVERT(DATETIME2(0), ParkedAt, 103) AS ParkedAt,
+           TRY_CONVERT(DATETIME2(0), LeftAt, 103) AS LeftAt
+    FROM Raw_ShipVisits
+    WHERE PortCode IN ('BRMA002', 'BRES001', 'BRIGI', 'BRRJ001')
+    AND BerthID IN (SELECT BerthID FROM Export_Ships)
 ),
 Gaps AS
 (
@@ -2448,6 +2616,7 @@ SELECT CASE PortCode
 FROM GapHours
 GROUP BY PortCode
 ORDER BY spot_days_lost DESC;
+GO
 
 
 -- FINDINGS 5.2: spots sat empty while the next ship was already waiting
@@ -2515,6 +2684,7 @@ SELECT PortName,
 FROM QueueAhead
 GROUP BY PortName
 ORDER BY avg_ships_ahead DESC;
+GO
 
 
 -- FINDINGS 5.3: ships keep arriving when the queue is already long
@@ -2624,6 +2794,7 @@ SELECT 'D. Build up ore before the wet season',
 FROM Savings
 
 ORDER BY fix;
+GO
 
 
 -- FINDINGS 5.4: better arrival planning saves the most waiting days
@@ -2734,6 +2905,7 @@ FROM Dim_Date;
 SELECT *
 FROM Dim_Port
 ORDER BY PortName;
+GO
 
 
 -- 6.1.2 Make the main tables for Power BI
@@ -2786,31 +2958,31 @@ LEFT JOIN QueueAhead AS q
 -- Stoppages: one row for each time loading stopped
 DROP TABLE IF EXISTS Fact_Stoppage;
 
-SELECT ROW_NUMBER() OVER (ORDER BY p.DTInicio, p.IDTemposDescontos) AS StoppageID,   -- my own ID, because one original ID was repeated
+SELECT ROW_NUMBER() OVER (ORDER BY p.StoppedAt, p.StoppageID) AS StoppageID,   -- my own ID, because one original ID was repeated
        e.VisitID,
        e.PortCode,
-       CAST(p.DTInicio AS DATE) AS StartDate,
+       CAST(p.StoppedAt AS DATE) AS StartDate,
        p.ReasonEnglish AS Reason,
-       DATEDIFF(MINUTE, p.DTInicio, p.DTTermino) / 60.0 AS StoppedHours
+       DATEDIFF(MINUTE, p.StoppedAt, p.RestartedAt) / 60.0 AS StoppedHours
 INTO Fact_Stoppage
-FROM Clean_Paralisacao AS p
+FROM Clean_Stoppages AS p
 JOIN Export_Ships AS e
-    ON p.IDAtracacao = e.VisitID
-WHERE p.DTInicio >= e.ParkedAt;
+    ON p.VisitID = e.VisitID
+WHERE p.StoppedAt >= e.ParkedAt;
 
 -- Empty spots: one row for each gap between two ships (same logic as 5.2)
 DROP TABLE IF EXISTS Fact_SpotGap;
 
 WITH AllParkings AS
 (
-    SELECT CDTUP AS PortCode,
-           IDBerco AS BerthID,
-           TRY_CONVERT(DATETIME2(0), DataChegada, 103) AS ArrivedAt,
-           TRY_CONVERT(DATETIME2(0), DataAtracacao, 103) AS ParkedAt,
-           TRY_CONVERT(DATETIME2(0), DataDesatracacao, 103) AS LeftAt
-    FROM Raw_Atracacao
-    WHERE CDTUP IN ('BRMA002', 'BRES001', 'BRIGI', 'BRRJ001')
-    AND IDBerco IN (SELECT BerthID FROM Export_Ships)
+    SELECT PortCode AS PortCode,
+           BerthID AS BerthID,
+           TRY_CONVERT(DATETIME2(0), ArrivedAt, 103) AS ArrivedAt,
+           TRY_CONVERT(DATETIME2(0), ParkedAt, 103) AS ParkedAt,
+           TRY_CONVERT(DATETIME2(0), LeftAt, 103) AS LeftAt
+    FROM Raw_ShipVisits
+    WHERE PortCode IN ('BRMA002', 'BRES001', 'BRIGI', 'BRRJ001')
+    AND BerthID IN (SELECT BerthID FROM Export_Ships)
 ),
 Gaps AS
 (
@@ -2866,13 +3038,233 @@ SELECT 'Dates', 1887, COUNT(*) FROM Dim_Date;
 -- Every count matched what I expected
 -- WHY IT MATTERS: Power BI only loads these finished tables, so every chart uses numbers I've already checked
 
--- 6.2 and 6.3 In Power BI
+GO
+
+
+-- 6.2.1 Make 3 views
+-- WHAT: saves 3 queries with a name: main numbers, ports and months.
+-- WHY: nobody has to rewrite the same query, and everyone gets the same numbers.
+
+-- View 1: the main numbers
+CREATE OR ALTER VIEW vw_MainNumbers AS
+SELECT SUM(CASE WHEN ParkingNumber = 1 THEN 1 ELSE 0 END) AS ship_arrivals,
+       COUNT(*) AS total_parkings,
+       SUM(TotalTonnes) / 1000000 AS million_tonnes,
+       AVG(WaitHours) / 24 AS average_wait_days,
+       SUM(WaitHours) / 24 AS total_wait_days
+FROM Fact_ShipVisit;
+GO
+
+-- View 2: one row for each port
+CREATE OR ALTER VIEW vw_PortSummary AS
+WITH Ordered AS
+(
+    SELECT PortCode,
+           WaitHours,
+           ROW_NUMBER() OVER (PARTITION BY PortCode ORDER BY WaitHours) AS row_num,
+           COUNT(*) OVER (PARTITION BY PortCode) AS total_rows
+    FROM Fact_ShipVisit
+    WHERE WaitHours IS NOT NULL
+),
+Medians AS
+(
+    SELECT PortCode,
+           AVG(WaitHours) / 24 AS median_wait_days
+    FROM Ordered
+    WHERE row_num IN ((total_rows + 1) / 2, (total_rows + 2) / 2)
+    GROUP BY PortCode
+)
+SELECT p.ShortName AS port_name,
+       COUNT(*) AS total_parkings,
+       SUM(f.TotalTonnes) / 1000000 AS million_tonnes,
+       AVG(f.WaitHours) / 24 AS average_wait_days,
+       MAX(m.median_wait_days) AS median_wait_days,
+       SUM(f.WaitHours) * 100 / (SELECT SUM(WaitHours) FROM Fact_ShipVisit) AS percent_of_all_waiting
+FROM Fact_ShipVisit AS f
+JOIN Dim_Port AS p
+    ON f.PortCode = p.PortCode
+LEFT JOIN Medians AS m
+    ON f.PortCode = m.PortCode
+GROUP BY p.ShortName;
+GO
+
+-- View 3: one row for each port and arrival month
+CREATE OR ALTER VIEW vw_MonthSummary AS
+SELECT p.ShortName AS port_name,
+       d.MonthNumber AS month_number,
+       d.MonthName AS month_name,
+       COUNT(*) AS total_parkings,
+       AVG(f.WaitHours) / 24 AS average_wait_days
+FROM Fact_ShipVisit AS f
+JOIN Dim_Port AS p
+    ON f.PortCode = p.PortCode
+JOIN Dim_Date AS d
+    ON f.ArrivedDate = d.FullDate
+WHERE d.YearNumber >= 2021
+GROUP BY p.ShortName,
+         d.MonthNumber,
+         d.MonthName;
+GO
+
+-- Check all 3 views
+SELECT *
+FROM vw_MainNumbers;
+
+SELECT *
+FROM vw_PortSummary
+ORDER BY percent_of_all_waiting DESC;
+
+SELECT *
+FROM vw_MonthSummary
+WHERE port_name = 'Ponta da Madeira'
+ORDER BY month_number;
+GO
+
+
+-- 6.2.2 Make a report I can run for any port and year
+-- WHAT: a stored procedure. Give it a port, a year and a late fee, and it returns that port's report.
+-- HOW: it checks the inputs, handles errors with TRY and CATCH, and writes every run to a log.
+
+IF OBJECT_ID('Report_RunLog') IS NULL
+    CREATE TABLE Report_RunLog
+    (
+        LogID INT IDENTITY(1,1) PRIMARY KEY,
+        RunAt DATETIME2(0) DEFAULT SYSDATETIME(),
+        PortName NVARCHAR(100),
+        ReportYear INT,
+        Result NVARCHAR(400)
+    );
+GO
+
+CREATE OR ALTER PROCEDURE usp_PortReport
+    @PortName NVARCHAR(100),
+    @ReportYear INT = 2025,
+    @DailyFee DECIMAL(10,2) = 20000
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    BEGIN TRY
+        IF NOT EXISTS
+        (
+            SELECT 1
+            FROM Fact_ShipVisit AS f
+            JOIN Dim_Port AS p
+                ON f.PortCode = p.PortCode
+            WHERE p.ShortName = @PortName
+            AND YEAR(f.LeftDate) = @ReportYear
+        )
+        BEGIN
+            THROW 50001, 'No ships found. Check the port name and the year.', 1;
+        END;
+
+        SELECT p.ShortName AS port_name,
+               @ReportYear AS report_year,
+               SUM(CASE WHEN f.ParkingNumber = 1 THEN 1 ELSE 0 END) AS ship_arrivals,
+               CAST(SUM(f.TotalTonnes) / 1000000 AS DECIMAL(10,1)) AS million_tonnes,
+               CAST(AVG(f.WaitHours) / 24 AS DECIMAL(10,1)) AS average_wait_days,
+               CAST(SUM(f.WaitHours) / 24 AS DECIMAL(10,0)) AS total_wait_days,
+               CAST(SUM(f.WaitHours) / 24 * @DailyFee / 1000000 AS DECIMAL(10,1)) AS waiting_cost_million
+        FROM Fact_ShipVisit AS f
+        JOIN Dim_Port AS p
+            ON f.PortCode = p.PortCode
+        WHERE p.ShortName = @PortName
+        AND YEAR(f.LeftDate) = @ReportYear
+        GROUP BY p.ShortName;
+
+        INSERT INTO Report_RunLog (PortName, ReportYear, Result)
+        VALUES (@PortName, @ReportYear, 'Worked');
+    END TRY
+    BEGIN CATCH
+        INSERT INTO Report_RunLog (PortName, ReportYear, Result)
+        VALUES (@PortName, @ReportYear, 'Failed: ' + ERROR_MESSAGE());
+
+        SELECT ERROR_MESSAGE() AS what_went_wrong;
+    END CATCH;
+END;
+GO
+
+-- Test 1: a real port
+EXEC usp_PortReport @PortName = N'Ponta da Madeira', @ReportYear = 2025;
+
+-- Test 2: a port that isn't in the data
+EXEC usp_PortReport @PortName = N'Port Hedland', @ReportYear = 2025;
+
+-- See the log
+SELECT *
+FROM Report_RunLog
+ORDER BY LogID;
+GO
+
+
+-- 6.2.3 Add primary keys to the final tables
+-- WHAT: marks the unique ID in each final table, so SQL Server blocks repeated or empty IDs.
+-- WHY NO FOREIGN KEYS: these tables are rebuilt from scratch, and foreign keys would block that. Check 2 tests the links instead.
+
+-- Step 1: these columns can't be empty
+IF OBJECT_ID('PK_Dim_Port') IS NULL ALTER TABLE Dim_Port ALTER COLUMN PortCode VARCHAR(50) NOT NULL;
+IF OBJECT_ID('PK_Dim_Berth') IS NULL ALTER TABLE Dim_Berth ALTER COLUMN BerthID VARCHAR(50) NOT NULL;
+IF OBJECT_ID('PK_Dim_Date') IS NULL ALTER TABLE Dim_Date ALTER COLUMN FullDate DATE NOT NULL;
+IF OBJECT_ID('PK_Fact_ShipVisit') IS NULL ALTER TABLE Fact_ShipVisit ALTER COLUMN VisitID INT NOT NULL;
+IF OBJECT_ID('PK_Fact_Stoppage') IS NULL ALTER TABLE Fact_Stoppage ALTER COLUMN StoppageID BIGINT NOT NULL;
+GO
+
+-- Step 2: add the keys
+IF OBJECT_ID('PK_Dim_Port') IS NULL ALTER TABLE Dim_Port ADD CONSTRAINT PK_Dim_Port PRIMARY KEY (PortCode);
+IF OBJECT_ID('PK_Dim_Berth') IS NULL ALTER TABLE Dim_Berth ADD CONSTRAINT PK_Dim_Berth PRIMARY KEY (BerthID);
+IF OBJECT_ID('PK_Dim_Date') IS NULL ALTER TABLE Dim_Date ADD CONSTRAINT PK_Dim_Date PRIMARY KEY (FullDate);
+IF OBJECT_ID('PK_Fact_ShipVisit') IS NULL ALTER TABLE Fact_ShipVisit ADD CONSTRAINT PK_Fact_ShipVisit PRIMARY KEY (VisitID);
+IF OBJECT_ID('PK_Fact_Stoppage') IS NULL ALTER TABLE Fact_Stoppage ADD CONSTRAINT PK_Fact_Stoppage PRIMARY KEY (StoppageID);
+GO
+
+-- Check 1: are all 5 keys there?
+SELECT OBJECT_NAME(parent_object_id) AS table_name,
+       name AS key_name
+FROM sys.key_constraints
+WHERE type = 'PK'
+AND name IN ('PK_Dim_Port', 'PK_Dim_Berth', 'PK_Dim_Date', 'PK_Fact_ShipVisit', 'PK_Fact_Stoppage')
+ORDER BY table_name;
+
+-- Check 2: does every ship visit and stoppage link to something? (we want 0 everywhere)
+SELECT 'Ship visits with no port' AS what_we_checked, COUNT(*) AS problems
+FROM Fact_ShipVisit AS f
+LEFT JOIN Dim_Port AS p
+    ON f.PortCode = p.PortCode
+WHERE p.PortCode IS NULL
+
+UNION ALL
+
+SELECT 'Ship visits with no loading spot', COUNT(*)
+FROM Fact_ShipVisit AS f
+LEFT JOIN Dim_Berth AS b
+    ON f.BerthID = b.BerthID
+WHERE b.BerthID IS NULL
+
+UNION ALL
+
+SELECT 'Ship visits with no leaving date', COUNT(*)
+FROM Fact_ShipVisit AS f
+LEFT JOIN Dim_Date AS d
+    ON f.LeftDate = d.FullDate
+WHERE d.FullDate IS NULL
+
+UNION ALL
+
+SELECT 'Stoppages with no ship visit', COUNT(*)
+FROM Fact_Stoppage AS s
+LEFT JOIN Fact_ShipVisit AS f
+    ON s.VisitID = f.VisitID
+WHERE f.VisitID IS NULL;
+GO
+
+
+-- 6.3 In Power BI
 -- Loaded 7 tables from SQL Server and added a late fee slider table
 -- Linked them with 9 relationships in a star schema
 -- Added 24 measures, including the median wait, waiting cost and savings from each fix
 
 
--- FINDINGS 6.5: Power BI matches SQL
+-- FINDINGS 6.4: Power BI matches SQL
 -- I compared 14 numbers side by side: row counts, waits, cost, rain hours and the links between tables
 -- All 14 matched
 -- WHY IT MATTERS: any number on the dashboard can be traced back to my SQL
@@ -2923,9 +3315,3 @@ SELECT 'Dates', 1887, COUNT(*) FROM Dim_Date;
 
 -- WHAT I'D DO NEXT WITH MORE DATA
 -- Add ore stock levels, tide times, repair dates and real late fees, then test the plan at one port for one wet season
-
-
--- END OF FILE: takes the safety lock off again
-GO
-SET NOEXEC OFF;
-GO
