@@ -325,6 +325,7 @@ flowchart LR
 | Source | [ANTAQ](https://web3.antaq.gov.br/ea/sense/download.html#pt), Brazil's port and shipping regulator (public data) |
 | Period | 2021 to 2025 |
 | Size | 20 CSV files, 2.76 GB, 11.7 million cargo rows |
+| Language | The source data is in Portuguese. I translated the table names, column names and stoppage reasons into English in SQL. |
 | Used here | Ships loading iron ore for overseas: 8,777 berthings at 18 ports |
 
 The files are too big for GitHub. I used the copy at [vinicius-souza/antaq](https://huggingface.co/datasets/vinicius-souza/antaq) on Hugging Face (CC-BY-4.0) and turned it into CSV files with Python.
@@ -342,7 +343,7 @@ flowchart LR
 
 | Phase | What happens |
 |---|---|
-| 1. Load | Load 20 files as text and check every row count |
+| 1. Load | Load 20 files as text, check every row count, and translate the Portuguese table and column names into English |
 | 2. Clean | Fix codes, dates, broken letters and impossible values |
 | 3. Shape | Build one ship table and split each visit into waiting and loading time |
 | 4. Explore | Compare ports, months, years, load sizes and stoppages |
@@ -400,7 +401,6 @@ erDiagram
 | `pit_to_port.sql` | The full SQL script, phase by phase |
 | `PitToPort_Dashboard.pbix` | The Power BI report. Opens in Power BI Desktop with the data already loaded. |
 | `powerbi/` | Pictures of the four report pages |
-| `index.html` | An extra web version of the dashboard. Download it and open it in a browser. |
 
 **To run the SQL:** download the data, save it as CSV files, change the folder path in Phase 1, then run the script one step at a time.
 
